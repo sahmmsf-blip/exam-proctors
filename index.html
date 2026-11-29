@@ -311,16 +311,16 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <div class="login-logos"><img src="img/moe.jpg" alt=""><img src="img/school.jpg" alt=""></div>
       <h2>تسجيل الدخول</h2>
       <p id="login-school">مدرسة جميل شاكر الثانوية للبنين</p>
-      <form id="login-form" autocomplete="on" onsubmit="event.preventDefault();doLogin();">
+      <form id="login-form" autocomplete="on" novalidate>
         <input type="email" id="login-email" class="hidden" placeholder="البريد الإلكتروني" autocomplete="username">
         <input type="password" id="login-pass" placeholder="أدخل رمز الدخول" autocomplete="current-password" required>
-        <button class="btn btn-primary" id="login-btn" type="submit"><i class="fa-solid fa-right-to-bracket"></i> دخول إلى المنصة</button>
+        <button class="btn btn-primary" id="login-btn" type="button"><i class="fa-solid fa-right-to-bracket"></i> دخول إلى المنصة</button>
       </form>
       <div class="login-err" id="login-err"></div>
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.2</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -742,10 +742,15 @@ function withTimeout(promise, ms){
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error("انتهت مهلة الاتصال بالخادم، حاول مرة أخرى")), ms))]);
 }
 window.addEventListener("error", e => { const el = document.getElementById("login-err"); if (el && !document.getElementById("login-screen").classList.contains("hidden")) el.textContent = "خطأ في الصفحة: " + (e.message || ""); });
+let loginBusy = false;
 async function doLogin(){
-  const pass = $("login-pass").value; const email = $("login-email").classList.contains("hidden") ? "" : $("login-email").value.trim();
-  if (!pass) return;
-  const btn = $("login-btn"); btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner spin"></i> جاري التحقق...`; $("login-err").textContent = "";
+  if (loginBusy) return;
+  $("login-err").style.color = "var(--muted)"; $("login-err").textContent = "جارٍ التحقق...";
+  const pass = ($("login-pass").value || "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim(); const email = $("login-email").classList.contains("hidden") ? "" : $("login-email").value.trim();
+  if (!pass) { $("login-err").style.color = ""; $("login-err").textContent = "اكتب رمز الدخول أولاً"; return; }
+  if (!sb) { $("login-err").style.color = ""; $("login-err").textContent = "لم يكتمل تحميل الصفحة، حدّثها وحاول مجدداً"; return; }
+  loginBusy = true;
+  const btn = $("login-btn"); btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner spin"></i> جاري التحقق...`;
   try {
     const tries = email ? [email] : [CFG.ADMIN_EMAIL, CFG.TEACHER_EMAIL];
     let ok = false, lastErr = null;
@@ -754,11 +759,12 @@ async function doLogin(){
       if (!error) { ok = true; break; } lastErr = error;
       if (!/invalid|credentials/i.test(error.message || "")) break;
     }
+    $("login-err").style.color = "";
     if (!ok) { const m = lastErr?.message || ""; $("login-err").textContent = /invalid|credentials/i.test(m) ? "رمز الدخول غير صحيح!" : /fetch|network/i.test(m) ? "تعذر الاتصال بالخادم، تحقق من الإنترنت" : ("خطأ: " + m); return; }
     $("login-pass").value = "";
     await enterApp();
-  } catch(e) { $("login-err").textContent = errMsg(e); }
-  finally { btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-right-to-bracket"></i> تسجيل الدخول`; }
+  } catch(e) { $("login-err").style.color = ""; $("login-err").textContent = errMsg(e); }
+  finally { loginBusy = false; btn.disabled = false; btn.innerHTML = `<i class="fa-solid fa-right-to-bracket"></i> دخول إلى المنصة`; if ($("login-err").textContent === "جارٍ التحقق...") $("login-err").textContent = ""; }
 }
 async function doLogout(){
   const ok = await confirmBox("تسجيل الخروج", "هل تريد تسجيل الخروج من المنصة؟", "خروج", "btn-danger");
@@ -1308,7 +1314,10 @@ function toggleTheme(){
 
 /* ---------------- ربط الأحداث ---------------- */
 document.querySelectorAll("#rooms-filter .chip").forEach(c => c.onclick = () => { S.roomFilter = c.dataset.f; document.querySelectorAll("#rooms-filter .chip").forEach(x => x.classList.toggle("active", x === c)); renderAdminRooms(); });
-boot();
+$("login-btn").addEventListener("click", doLogin);
+$("login-form").addEventListener("submit", e => { e.preventDefault(); doLogin(); });
+$("login-pass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doLogin(); } });
+boot().catch(e => showLogin("تعذر تشغيل المنصة: " + errMsg(e)));
 </script>
 </body>
 </html>
