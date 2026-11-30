@@ -313,14 +313,14 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <p id="login-school">مدرسة جميل شاكر الثانوية للبنين</p>
       <form id="login-form" autocomplete="on" novalidate>
         <input type="email" id="login-email" class="hidden" placeholder="البريد الإلكتروني" autocomplete="username">
-        <input type="password" id="login-pass" placeholder="أدخل رمز الدخول" autocomplete="current-password" required>
+        <div style="position:relative;margin-bottom:12px"><input type="password" id="login-pass" name="exam-code" placeholder="أدخل رمز الدخول" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr" style="padding-inline-start:44px;width:100%;margin-bottom:0"><button type="button" id="login-eye" title="إظهار الرمز" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px;padding:6px"><i class="fa-solid fa-eye"></i></button></div>
         <button class="btn btn-primary" id="login-btn" type="button"><i class="fa-solid fa-right-to-bracket"></i> دخول إلى المنصة</button>
       </form>
       <div class="login-err" id="login-err"></div>
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.2</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.3</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -742,6 +742,12 @@ function withTimeout(promise, ms){
   return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error("انتهت مهلة الاتصال بالخادم، حاول مرة أخرى")), ms))]);
 }
 window.addEventListener("error", e => { const el = document.getElementById("login-err"); if (el && !document.getElementById("login-screen").classList.contains("hidden")) el.textContent = "خطأ في الصفحة: " + (e.message || ""); });
+const AR_KEYS = {"ض":"Q","ص":"W","ث":"E","ق":"R","ف":"T","غ":"Y","ع":"U","ه":"I","خ":"O","ح":"P","ش":"A","س":"S","ي":"D","ب":"F","ل":"G","ا":"H","ت":"J","ن":"K","م":"L","ئ":"Z","ء":"X","ؤ":"C","ر":"V","ى":"N","ة":"M","ك":";","ط":"'","ظ":"/","ذ":"`","ز":".","و":","};
+function normPass(v){
+  return String(v||"").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\s]/g,"")
+    .replace(/[\u0660-\u0669]/g, d => String(d.charCodeAt(0)-0x660)).replace(/[\u06F0-\u06F9]/g, d => String(d.charCodeAt(0)-0x6F0))
+    .replace(/[\u2010-\u2015\u2212\u0640\uFE58\uFE63\uFF0D]/g,"-").replace(/لا/g,"B").replace(/[\u0600-\u06FF]/g, c => AR_KEYS[c] || c).toUpperCase();
+}
 let loginBusy = false;
 async function doLogin(){
   if (loginBusy) return;
@@ -755,9 +761,13 @@ async function doLogin(){
     const tries = email ? [email] : [CFG.ADMIN_EMAIL, CFG.TEACHER_EMAIL];
     let ok = false, lastErr = null;
     for (const em of tries) {
-      const { error } = await withTimeout(sb.auth.signInWithPassword({ email: em, password: pass }), 20000);
-      if (!error) { ok = true; break; } lastErr = error;
-      if (!/invalid|credentials/i.test(error.message || "")) break;
+      const variants = [...new Set([normPass(pass), pass])];
+      for (const pw of variants) {
+        const { error } = await withTimeout(sb.auth.signInWithPassword({ email: em, password: pw }), 20000);
+        if (!error) { ok = true; break; } lastErr = error;
+        if (!/invalid|credentials/i.test(error.message || "")) break;
+      }
+      if (ok || (lastErr && !/invalid|credentials/i.test(lastErr.message || ""))) break;
     }
     $("login-err").style.color = "";
     if (!ok) { const m = lastErr?.message || ""; $("login-err").textContent = /invalid|credentials/i.test(m) ? "رمز الدخول غير صحيح!" : /fetch|network/i.test(m) ? "تعذر الاتصال بالخادم، تحقق من الإنترنت" : ("خطأ: " + m); return; }
@@ -1214,11 +1224,11 @@ async function saveSettings(){
   await run(sb.from("exam_settings").update({ school_name: name, standby_count: n }).eq("id", 1), "تم حفظ الإعدادات");
 }
 async function changeMyPass(){
-  const p = $("set-my-pass").value; if (p.length < 6) return toast("6 أحرف على الأقل", true);
+  const p = normPass($("set-my-pass").value); if (p.length < 6) return toast("6 أحرف على الأقل", true);
   try { const { error } = await sb.auth.updateUser({ password: p }); if (error) throw error; $("set-my-pass").value = ""; toast("تم تغيير كلمة مرورك"); } catch(e) { toast(errMsg(e), true); }
 }
 async function changeTeacherPass(){
-  const p = $("set-t-pass").value; if (p.length < 6) return toast("6 أحرف على الأقل", true);
+  const p = normPass($("set-t-pass").value); if (p.length < 6) return toast("6 أحرف على الأقل", true);
   if (!(await confirmBox("تغيير كلمة مرور المعلمين", "سيحتاج جميع المعلمين لاستخدام الرمز الجديد في الدخول القادم. متابعة؟"))) return;
   const { error } = await run(sb.rpc("exam_set_teacher_password", { p_new: p }), "تم تغيير كلمة مرور المعلمين");
   if (!error) $("set-t-pass").value = "";
@@ -1316,6 +1326,7 @@ function toggleTheme(){
 document.querySelectorAll("#rooms-filter .chip").forEach(c => c.onclick = () => { S.roomFilter = c.dataset.f; document.querySelectorAll("#rooms-filter .chip").forEach(x => x.classList.toggle("active", x === c)); renderAdminRooms(); });
 $("login-btn").addEventListener("click", doLogin);
 $("login-form").addEventListener("submit", e => { e.preventDefault(); doLogin(); });
+$("login-eye").addEventListener("click", () => { const i=$("login-pass"); const show=i.type==="password"; i.type=show?"text":"password"; $("login-eye").innerHTML=show?'<i class="fa-solid fa-eye-slash"></i>':'<i class="fa-solid fa-eye"></i>'; i.focus(); });
 $("login-pass").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); doLogin(); } });
 boot().catch(e => showLogin("تعذر تشغيل المنصة: " + errMsg(e)));
 </script>
