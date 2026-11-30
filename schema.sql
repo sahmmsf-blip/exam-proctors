@@ -487,3 +487,79 @@ end $$;
 --  insert into public.exam_profiles (user_id, role, display_name)
 --    select id, 'teacher', 'معلم' from auth.users where email = 'teachers@exam.school' on conflict (user_id) do update set role = 'teacher';
 -- =====================================================================
+alter table public.exam_teachers add column if not exists needs_support boolean not null default false;
+alter table public.exam_rooms add column if not exists support_auto boolean not null default false;
+
+create or replace function public.exam_generate_draft()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare avail bigint[]; weak bigint[]; used bigint[] := '{}'; rr record; need int := 0; filled int := 0;
+        v1 bigint; v2 bigint; cap int; paired int := 0; unpaired int := 0;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_teachers set status = 'متاح', reason = '' where status in ('احتياط', 'استراحة');
+  select coalesce(array_agg(id order by burden, random()), '{}') into avail from public.exam_teachers where status = 'متاح';
+  select coalesce(array_agg(id), '{}') into weak from public.exam_teachers where needs_support;
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '';
+  for rr in select id, capacity, active from public.exam_rooms order by sort_order, id loop
+    continue when not rr.active;
+    cap := rr.capacity; v1 := null; v2 := null;
+    -- الأول: الأقل عبئاً من الجميع
+    select x into v1 from unnest(avail) with ordinality u(x, o) where not (x = any(used)) order by o limit 1;
+    if v1 is not null then used := used || v1; end if;
+    if v1 is not null and v1 = any(weak) then
+      -- يحتاج مسانداً: الأقل عبئاً من غير المحتاجين للمساندة
+      select x into v2 from unnest(avail) with ordinality u(x, o) where not (x = any(used)) and not (x = any(weak)) order by o limit 1;
+      if v2 is not null then used := used || v2; paired := paired + 1; else unpaired := unpaired + 1; end if;
+      if cap = 1 then cap := 2; update public.exam_rooms set capacity = 2, support_auto = true where id = rr.id; end if;
+    elsif cap = 2 then
+      select x into v2 from unnest(avail) with ordinality u(x, o) where not (x = any(used)) order by o limit 1;
+      if v2 is not null then used := used || v2; end if;
+    end if;
+    need := need + cap;
+    filled := filled + (v1 is not null)::int + (v2 is not null)::int;
+    update public.exam_rooms set p1 = v1, p2 = v2 where id = rr.id;
+  end loop;
+  perform public.exam_log('توليد جدول مبدئي', 'توزيع آلي: ' || filled || ' من ' || need || ' مقعد مراقبة'
+    || case when paired + unpaired > 0 then ' — مساند تلقائي لـ ' || paired || ' معلم' || case when unpaired > 0 then ' (تعذر لـ ' || unpaired || ')' else '' end else '' end);
+  return json_build_object('filled', filled, 'needed', need, 'available', coalesce(array_length(avail, 1), 0), 'paired', paired, 'unpaired', unpaired);
+end $function$;
+
+create or replace function public.exam_reset_day(p_reset_status boolean default false, p_keep_absences boolean default true)
+returns text language plpgsql security definer set search_path to 'public' as $function$
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '';
+  if p_reset_status then
+    update public.exam_teachers set status = 'متاح', reason = ''
+    where not (p_keep_absences and status in ('غائب', 'معفى (حالة مرضية)'));
+  end if;
+  perform public.exam_log(case when p_reset_status then 'يوم جديد' else 'تفريغ الجدول' end,
+    'تفريغ أسماء المراقبين' || case when p_reset_status then ' وإرجاع الحالات إلى متاح' || case when p_keep_absences then ' (مع إبقاء الغياب والإعفاءات)' else '' end else '' end);
+  return 'ok';
+end $function$;
+
+create or replace function public.exam_set_support(p_ids bigint[], p_on boolean)
+returns int language plpgsql security definer set search_path to 'public' as $function$
+declare n int;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_teachers set needs_support = p_on where id = any(p_ids);
+  get diagnostics n = row_count;
+  perform public.exam_log(case when p_on then 'يحتاج مسانداً' else 'إلغاء المساند' end,
+    (select string_agg(name, '، ') from public.exam_teachers where id = any(p_ids)));
+  return n;
+end $function$;
+grant execute on function public.exam_set_support(bigint[], boolean) to authenticated;
+
+-- جدول الامتحانات (2026-11-30)
+create table if not exists public.exam_schedule (
+  id bigint generated always as identity primary key, exam_date date not null, grade text not null,
+  grade_order int not null default 0, subject text not null, unique (exam_date, grade));
+alter table public.exam_schedule enable row level security;
+alter table public.exam_settings add column if not exists schedule_title text not null default '';
+-- ملاحظة: في قاعدة البيانات الحية أُنشئت نسختا exam_generate_draft2 و exam_reset_day2 بنفس منطق الدالتين أعلاه، والواجهة تستدعيهما أولاً.

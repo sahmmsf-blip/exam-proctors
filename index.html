@@ -198,6 +198,13 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 .exam-banner{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:18px 22px;border-radius:var(--radius);color:#fff;background:linear-gradient(120deg,#2f3b19,#4b5b2a 55%,#a97c27);box-shadow:0 14px 34px rgba(60,50,20,.25);margin-bottom:18px}
 .exam-banner .ic{width:52px;height:52px;border-radius:14px;background:rgba(255,255,255,.16);display:grid;place-items:center;font-size:22px}
 .exam-banner h3{margin:0;font-size:18px}
+.sched-table td,.sched-table th{text-align:center;white-space:nowrap;font-size:13px}
+.sched-table tr.today td{background:var(--accent-soft)!important;font-weight:700}
+.sched-table tr.past td{opacity:.45}
+.sched-table td.sub{color:var(--text)}
+.today-exams{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.today-exams span{background:rgba(255,255,255,.16);border-radius:999px;padding:3px 12px;font-size:13px}
+.b-support{background:#fef3c7;color:#92400e}
 .exam-banner .meta{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;opacity:.95}
 .countdown{margin-inline-start:auto;text-align:center;background:rgba(255,255,255,.14);padding:8px 16px;border-radius:12px}
 .countdown b{display:block;font-size:22px;direction:ltr;font-variant-numeric:tabular-nums}
@@ -320,7 +327,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.3</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.4</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -449,6 +456,8 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
             <button class="btn btn-sm" onclick="bulkStatus('لجنة اختبارات', false)"><i class="fa-solid fa-people-group"></i> لجنة</button>
             <button class="btn btn-sm" onclick="bulkStatus('واضع اختبار اليوم', false)"><i class="fa-solid fa-pen-ruler"></i> واضع اختبار</button>
             <button class="btn btn-sm btn-success" onclick="bulkStatus('متاح', false)"><i class="fa-solid fa-user-check"></i> إرجاع لمتاح</button>
+            <button class="btn btn-sm" onclick="bulkSupport(true)" title="يوضع معه تلقائياً معلم مساند من الأقل عبئاً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</button>
+            <button class="btn btn-sm btn-ghost" onclick="bulkSupport(false)"><i class="fa-solid fa-xmark"></i> إلغاء المساند</button>
           </div>
           <div class="row" style="margin-bottom:12px">
             <input type="text" class="grow" id="t-search" placeholder="بحث باسم المعلم..." oninput="renderTeachers()">
@@ -555,6 +564,18 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
         </div>
       </section>
 
+      <!-- ===== جدول الامتحانات ===== -->
+      <section class="view" id="v-schedule">
+        <div class="card">
+          <div class="card-head">
+            <h3 class="card-title"><i class="fa-solid fa-calendar-days"></i> <span id="sched-title">جدول الامتحانات</span></h3>
+            <span class="badge b-other" id="sched-count"></span>
+          </div>
+          <div id="sched-today" style="margin-bottom:12px"></div>
+          <div class="table-wrap"><table class="sched-table"><thead id="sched-head"></thead><tbody id="sched-body"></tbody></table></div>
+        </div>
+      </section>
+
       <!-- ===== لوحة النزاهة ===== -->
       <section class="view" id="v-board">
         <div class="card">
@@ -601,7 +622,8 @@ const NAV = {
     { id:"teachers", icon:"fa-users-gear", label:"المعلمون" },
     { id:"alerts", icon:"fa-bullhorn", label:"الإنذار والتعميمات" },
     { sep:"العرض العام" },
-    { id:"public", icon:"fa-list-check", label:"جدول القاعات" },
+    { id:"public", icon:"fa-list-check", label:"جدول القاعات", short:"القاعات" },
+    { id:"schedule", icon:"fa-calendar-days", label:"جدول الامتحانات", short:"الامتحانات" },
     { id:"board", icon:"fa-scale-balanced", label:"لوحة النزاهة" },
     { sep:"السجلات" },
     { id:"archive", icon:"fa-box-archive", label:"الأرشيف" },
@@ -610,13 +632,14 @@ const NAV = {
   ],
   teacher: [
     { id:"mine", icon:"fa-location-dot", label:"مكاني اليوم" },
-    { id:"public", icon:"fa-list-check", label:"جدول القاعات" },
+    { id:"public", icon:"fa-list-check", label:"جدول القاعات", short:"القاعات" },
+    { id:"schedule", icon:"fa-calendar-days", label:"جدول الامتحانات", short:"الامتحانات" },
     { id:"board", icon:"fa-scale-balanced", label:"لوحة النزاهة" }
   ]
 };
 
 let sb = null;
-const S = { role:null, settings:{}, teachers:[], rooms:[], audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
+const S = { role:null, settings:{}, teachers:[], rooms:[], schedule:[], support:new Set(), audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
 const LS = { get(k,d){ try{ const v = localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 
 /* ---------------- أدوات ---------------- */
@@ -803,8 +826,8 @@ async function enterApp(){
 function buildNav(){
   const items = NAV[S.role];
   $("side-nav").innerHTML = items.map(n => n.sep ? `<div class="nav-sep">${n.sep}</div>` : `<button class="nav-item" data-v="${n.id}" onclick="go('${n.id}')"><i class="fa-solid ${n.icon}"></i><span>${n.label}</span></button>`).join("");
-  const mob = S.role === "admin" ? ["dashboard","rooms","teachers","alerts","public","archive","audit","settings"] : ["mine","public","board"];
-  $("bottom-nav").innerHTML = mob.map(id => { const n = items.find(x => x.id === id); return `<button data-v="${id}" onclick="go('${id}')"><i class="fa-solid ${n.icon}"></i>${n.label.split(" ")[0]}</button>`; }).join("");
+  const mob = S.role === "admin" ? ["dashboard","rooms","teachers","alerts","public","archive","audit","settings"] : ["mine","public","schedule","board"];
+  $("bottom-nav").innerHTML = mob.map(id => { const n = items.find(x => x.id === id); return `<button data-v="${id}" onclick="go('${id}')"><i class="fa-solid ${n.icon}"></i>${n.short || n.label.split(" ")[0]}</button>`; }).join("");
 }
 function go(id){
   S.view = id;
@@ -825,13 +848,15 @@ async function loadAll(manual){
     const q = [
       sb.from("exam_settings").select("*").eq("id", 1).single(),
       sb.from("exam_rooms").select("*").order("sort_order").order("id"),
-      sb.rpc("exam_get_teachers")
+      sb.rpc("exam_get_teachers"),
+      sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").order("exam_date").order("grade_order")
     ];
-    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400));
+    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id").eq("needs_support", true));
     const res = await Promise.all(q);
-    for (const r of res) if (r.error) throw r.error;
+    for (const [i, r] of res.entries()) if (r.error && i !== 3 && i !== 5) throw r.error;
     S.settings = res[0].data || {}; S.rooms = res[1].data || []; S.teachers = res[2].data || [];
-    if (isAdmin()) S.audits = res[3].data || [];
+    S.schedule = res[3].error ? [] : (res[3].data || []);
+    if (isAdmin()) { S.audits = res[4].data || []; S.support = new Set((res[5].error ? [] : res[5].data || []).map(x => x.id)); }
     S.loaded = true;
     renderAll();
     if (manual) toast("تم تحديث البيانات");
@@ -864,7 +889,7 @@ function renderAll(){
   $("ticker").classList.toggle("hidden", !ann.length);
   $("ticker-text").innerHTML = ann.map(esc).join(` &nbsp;&nbsp; <i class="fa-solid fa-star" style="color:#fde68a"></i> &nbsp;&nbsp; `);
   renderAlarm();
-  renderPublic(); renderBoard(); renderMine();
+  renderPublic(); renderBoard(); renderMine(); renderSchedule();
   if (isAdmin()) { renderDashboard(); renderAdminRooms(); renderTeachers(); renderAlerts(); renderAudit(); renderSettingsForm(); renderExamForm(); }
   tick();
 }
@@ -886,7 +911,7 @@ function renderDashboard(){
     <div><h3>${esc(s.period_name || "موعد الاختبار")}</h3>
       <div class="meta"><span><i class="fa-regular fa-calendar"></i> ${esc(fmtDate(s.exam_date))}</span>
       <span><i class="fa-regular fa-clock"></i> ${s.exam_start && s.exam_end ? esc(s.exam_start + " إلى " + s.exam_end) : "التوقيت غير محدد"}</span>
-      ${s.last_final_at ? `<span><i class="fa-solid fa-lock"></i> آخر اعتماد: ${esc(fmtDT(s.last_final_at))}</span>` : ""}</div></div>
+      ${s.last_final_at ? `<span><i class="fa-solid fa-lock"></i> آخر اعتماد: ${esc(fmtDT(s.last_final_at))}</span>` : ""}</div>${todayExamsHtml()}</div>
     <div class="countdown" data-countdown></div>`;
   const card = (ic, color, soft, v, l) => `<div class="kpi"><div class="ic" style="background:${soft};color:${color}"><i class="fa-solid ${ic}"></i></div><div><div class="v">${v}</div><div class="l">${l}</div></div></div>`;
   $("kpis").innerHTML =
@@ -921,7 +946,7 @@ function teacherOptions(current, roomId){
   const sorted = [...S.teachers].sort((a,b) => (a.status==="متاح"?0:a.status==="احتياط"?1:2) - (b.status==="متاح"?0:b.status==="احتياط"?1:2) || a.burden - b.burden || a.name.localeCompare(b.name,"ar"));
   sorted.forEach(t => {
     const where = S.rooms.find(r => r.id !== roomId && (r.p1 === t.id || r.p2 === t.id));
-    const extra = [t.status !== "متاح" ? t.status : "", where ? "في " + where.name : "", "عبء " + t.burden].filter(Boolean).join(" • ");
+    const extra = [S.support.has(t.id) ? "يحتاج مسانداً" : "", t.status !== "متاح" ? t.status : "", where ? "في " + where.name : "", "عبء " + t.burden].filter(Boolean).join(" • ");
     opts.push(`<option value="${t.id}" ${t.id === current ? "selected" : ""}>${esc(t.name)} — ${esc(extra)}</option>`);
   });
   return opts.join("");
@@ -948,7 +973,7 @@ function renderAdminRooms(){
       return `<div class="row" style="gap:6px;flex-wrap:nowrap"><select class="proc" onchange="assignProc(${r.id},${n},this)">${teacherOptions(cur, r.id)}</select>
         <button class="btn btn-sm btn-icon" title="استبدال طارئ" onclick="emergency(${r.id},${n})" style="width:30px;height:30px"><i class="fa-solid fa-right-left" style="color:var(--warning)"></i></button></div>`;
     };
-    const notes = [!r.active ? `<span class="badge b-closed">مغلقة</span>` : "", r.emergency ? `<span class="badge b-emergency" title="${esc(r.emergency_reason)}"><i class="fa-solid fa-bolt"></i> ${esc(r.emergency_reason || "استبدال طارئ")}</span>` : "", unfilled ? `<span class="badge b-غائب">ناقصة</span>` : ""].join(" ");
+    const notes = [!r.active ? `<span class="badge b-closed">مغلقة</span>` : "", r.emergency ? `<span class="badge b-emergency" title="${esc(r.emergency_reason)}"><i class="fa-solid fa-bolt"></i> ${esc(r.emergency_reason || "استبدال طارئ")}</span>` : "", unfilled ? `<span class="badge b-غائب">ناقصة</span>` : "", r.support_auto ? `<span class="badge b-support" title="أضيف مراقب مساند تلقائياً لهذا اليوم"><i class="fa-solid fa-handshake-angle"></i> مساند</span>` : ""].join(" ");
     return `<tr class="${!r.active ? "closed" : ""} ${unfilled ? "unfilled" : ""}">
       <td><b>${esc(r.name)}</b> <button class="btn btn-sm btn-ghost btn-icon" style="width:26px;height:26px" title="إعادة تسمية" onclick="renameRoom(${r.id})"><i class="fa-solid fa-pen fa-xs"></i></button></td>
       <td><select onchange="updRoom(${r.id},{capacity:+this.value})"><option value="2" ${r.capacity===2?"selected":""}>مراقبان</option><option value="1" ${r.capacity===1?"selected":""}>مراقب واحد</option></select></td>
@@ -969,7 +994,7 @@ function renderTeachers(){
   const rows = S.teachers.filter(t => (S.tFilter === "all" || t.status === S.tFilter) && (!q || t.name.includes(q)));
   $("admin-teachers").innerHTML = rows.length ? rows.map(t => `<tr>
       <td><input type="checkbox" ${S.selected.has(t.id)?"checked":""} onchange="toggleSel(${t.id},this.checked)"></td>
-      <td><b>${esc(t.name)}</b></td>
+      <td><b>${esc(t.name)}</b>${S.support.has(t.id) ? ` <span class="badge b-support" title="يوضع معه معلم مساند تلقائياً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</span>` : ""}</td>
       <td><select onchange="singleStatus(${t.id},this)" style="padding:5px 8px;font-size:13px">${STATUSES.map(s => `<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select></td>
       <td class="small muted">${esc(t.reason) || "—"}</td>
       <td>${roomOf(t.id) ? `<span class="badge b-other">${esc(roomOf(t.id))}</span>` : `<span class="muted">—</span>`}</td>
@@ -1026,6 +1051,29 @@ function renderPublic(){
   }).join("") : `<tr><td colspan="4"><div class="empty-state">لا نتائج</div></td></tr>`;
 }
 
+/* ---------------- جدول الامتحانات ---------------- */
+function isoToday(){ const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth()+1).padStart(2,"0") + "-" + String(d.getDate()).padStart(2,"0"); }
+function examsOn(date){ return S.schedule.filter(x => x.exam_date === date); }
+function todayExamsHtml(){
+  const day = S.settings.exam_date || isoToday(); const list = examsOn(day);
+  if (!list.length) return "";
+  return `<div class="today-exams"><i class="fa-solid fa-book-open" style="margin-top:6px"></i>${list.map(x => `<span>${esc(x.grade)}: <b>${esc(x.subject)}</b></span>`).join("")}</div>`;
+}
+function renderSchedule(){
+  const sc = S.schedule; $("sched-title").textContent = S.settings.schedule_title || "جدول الامتحانات";
+  $("sched-count").textContent = sc.length ? `${new Set(sc.map(x => x.exam_date)).size} يوم • ${sc.length} امتحان` : "";
+  if (!sc.length) { $("sched-head").innerHTML = ""; $("sched-body").innerHTML = `<tr><td><div class="empty-state"><i class="fa-solid fa-calendar-xmark"></i>لم يُحمّل جدول الامتحانات بعد</div></td></tr>`; $("sched-today").innerHTML = ""; return; }
+  const grades = [...new Map(sc.map(x => [x.grade, x.grade_order])).entries()].sort((a,b) => a[1]-b[1]).map(x => x[0]);
+  const dates = [...new Set(sc.map(x => x.exam_date))].sort();
+  const today = isoToday();
+  $("sched-head").innerHTML = `<tr><th>اليوم والتاريخ</th>${grades.map(g => `<th>${esc(g)}</th>`).join("")}</tr>`;
+  $("sched-body").innerHTML = dates.map(d => { const [y,m,dd] = d.split("-").map(Number); const dt = new Date(y,m-1,dd);
+    const label = dt.toLocaleDateString("ar-EG-u-nu-latn",{weekday:"long"}) + " " + dd + "/" + m;
+    return `<tr class="${d === today ? "today" : d < today ? "past" : ""}"><td><b>${esc(label)}</b>${d === today ? ` <span class="badge b-متاح">اليوم</span>` : ""}</td>${grades.map(g => { const x = sc.find(e => e.exam_date === d && e.grade === g); return `<td class="sub">${x ? esc(x.subject) : `<span class="muted">—</span>`}</td>`; }).join("")}</tr>`; }).join("");
+  const next = dates.find(d => d >= today);
+  $("sched-today").innerHTML = next ? `<div class="badge b-other" style="font-size:13px;padding:6px 14px;white-space:normal">${next === today ? "امتحانات اليوم" : "أقرب امتحان: " + esc(fmtDate(next))} — ${examsOn(next).map(x => esc(x.grade) + ": " + esc(x.subject)).join(" • ")}</div>` : `<span class="muted small">انتهت امتحانات هذا الجدول</span>`;
+}
+
 function renderBoard(){
   const q = ($("board-search").value || "").trim();
   const rows = [...S.teachers].sort((a,b) => b.burden - a.burden || a.name.localeCompare(b.name,"ar")).filter(t => !q || t.name.includes(q));
@@ -1040,7 +1088,7 @@ function renderMine(){
   const sel = $("my-name"); const cur = LS.get("exam.myName", "");
   if (document.activeElement !== sel) sel.innerHTML = `<option value="">-- اختر اسمك --</option>` + [...S.teachers].sort((a,b)=>a.name.localeCompare(b.name,"ar")).map(t => `<option ${t.name===cur?"selected":""}>${esc(t.name)}</option>`).join("");
   const me = myTeacher(); const s = S.settings;
-  const when = `<div style="opacity:.92;margin-top:10px"><i class="fa-regular fa-calendar"></i> ${esc(fmtDate(s.exam_date))} &nbsp; <i class="fa-regular fa-clock"></i> ${esc(s.exam_start||"")} ${s.exam_end ? "– " + esc(s.exam_end) : ""}</div><div class="countdown" data-countdown style="margin:16px auto 0;max-width:260px"></div>`;
+  const when = `<div style="opacity:.92;margin-top:10px"><i class="fa-regular fa-calendar"></i> ${esc(fmtDate(s.exam_date))} &nbsp; <i class="fa-regular fa-clock"></i> ${esc(s.exam_start||"")} ${s.exam_end ? "– " + esc(s.exam_end) : ""}</div><div class="countdown" data-countdown style="margin:16px auto 0;max-width:260px"></div>${todayExamsHtml().replace('class="today-exams"','class="today-exams" style="justify-content:center"')}`;
   let html;
   if (!me) html = `<div class="card empty-state"><i class="fa-solid fa-hand-pointer"></i>اختر اسمك من القائمة أعلاه لترى قاعتك اليوم.</div>`;
   else {
@@ -1092,7 +1140,7 @@ async function cmdGenerate(){
   const k = kpis();
   const ok = await confirmBox("توليد التوزيع المبدئي", `سيتم توزيع <b>${S.teachers.filter(t=>["متاح","احتياط","استراحة"].includes(t.status)).length}</b> معلماً متاحاً على <b>${k.need}</b> مقعد مراقبة في <b>${k.active}</b> قاعة مفعلة، بدءاً بالأقل عبئاً مع خلط عادل بين المتساوين.<br><br>سيُستبدل التوزيع الحالي. يمكنك التعديل يدوياً بعدها.`, "توليد الآن");
   if (!ok) return;
-  await run(sb.rpc("exam_generate_draft"), d => d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`);
+  await run(rpc2("exam_generate_draft"), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : ""));
 }
 async function cmdFinalize(force=false){
   const k = kpis();
@@ -1109,13 +1157,13 @@ async function cmdFinalize(force=false){
 }
 async function cmdClear(){
   const ok = await confirmBox("تفريغ جدول القاعات", "سيتم تفريغ أسماء المراقبين من جميع القاعات.<br><br><b style='color:var(--danger)'>تأكد من اعتماد الجدول أولاً لحفظ عبء اليوم وأرشفته.</b>", "تفريغ", "btn-danger");
-  if (ok) await run(sb.rpc("exam_reset_day", { p_reset_status:false, p_keep_absences:true }), "تم تفريغ القاعات");
+  if (ok) await run(rpc2("exam_reset_day", { p_reset_status:false, p_keep_absences:true }), "تم تفريغ القاعات");
 }
 async function cmdNewDay(){
   const v = await modal(`<i class="fa-solid fa-sun" style="color:var(--warning)"></i> تجهيز يوم جديد`,
     `سيتم تفريغ القاعات وإرجاع حالات المعلمين (الاحتياط، الاستراحة، المهام) إلى <b>متاح</b>.<label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="keep-abs" checked> إبقاء الغياب والإعفاءات الطبية كما هي</label>`,
     [{ label:"تجهيز", cls:"btn-warning", value:() => ({ keep: $("keep-abs").checked }) }]);
-  if (v) await run(sb.rpc("exam_reset_day", { p_reset_status:true, p_keep_absences:v.keep }), "تم تجهيز المنصة ليوم جديد");
+  if (v) await run(rpc2("exam_reset_day", { p_reset_status:true, p_keep_absences:v.keep }), "تم تجهيز المنصة ليوم جديد");
 }
 async function updRoom(id, patch){ await run(sb.from("exam_rooms").update(patch.active === false ? { ...patch, p1:null, p2:null, emergency:false, emergency_reason:"" } : patch.capacity === 1 ? { ...patch, p2:null } : patch).eq("id", id), "تم الحفظ"); }
 async function renameRoom(id){ const r = S.rooms.find(x => x.id === id); const v = await promptBox("إعادة تسمية القاعة", `الاسم الحالي: <b>${esc(r.name)}</b>`, "الاسم الجديد"); if (v) await run(sb.from("exam_rooms").update({ name:v }).eq("id", id), "تم تغيير الاسم"); }
@@ -1143,6 +1191,11 @@ async function assignProc(roomId, slot, sel){
   }
   const { error } = await run(sb.rpc("exam_assign", { p_room: roomId, p_slot: slot, p_teacher: tid }), d => d ? `تم التعيين (نُقل من ${d})` : "تم التعيين");
   if (error) sel.value = prev ?? "";
+  else if (tid && S.support.has(tid)) {
+    const partner = slot === 1 ? room.p2 : room.p1;
+    if (room.capacity === 1) toast("تنبيه: هذا المعلم يحتاج مسانداً — اجعل القاعة لمراقبَين وأضف معه مسانداً", true);
+    else if (partner != null && S.support.has(partner)) toast("تنبيه: المعلمان في هذه القاعة كلاهما يحتاج مسانداً", true);
+  }
 }
 
 async function emergency(roomId, slot){
@@ -1172,6 +1225,16 @@ async function bulkStatus(status, needReason){
   if (needReason) { reason = await promptBox("تغيير الحالة", `سبب تعيين <b>${ids.length}</b> معلم كـ <b style="color:var(--danger)">${esc(status)}</b>:`, "السبب (للشفافية)"); if (reason === null) return; }
   const { error } = await run(sb.rpc("exam_set_status", { p_ids: ids, p_status: status, p_reason: reason }), `تم تحديث ${ids.length} معلم`);
   if (!error) S.selected.clear();
+}
+async function bulkSupport(on){
+  const ids = [...S.selected]; if (!ids.length) return toast("حدد معلماً واحداً على الأقل", true);
+  const { error } = await run(sb.rpc("exam_set_support", { p_ids: ids, p_on: on }), on ? `سيوضع مساند تلقائياً مع ${ids.length} معلم` : `أُلغي المساند لـ ${ids.length} معلم`);
+  if (!error) S.selected.clear();
+}
+async function rpc2(name, args){
+  const r = await sb.rpc(name + "2", args);
+  if (r.error && /could not find|PGRST202|does not exist/i.test(r.error.message + " " + (r.error.code||""))) return await sb.rpc(name, args);
+  return r;
 }
 async function singleStatus(id, sel){
   const t = S.teachers.find(x => x.id === id); const status = sel.value;
