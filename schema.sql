@@ -563,3 +563,66 @@ create table if not exists public.exam_schedule (
 alter table public.exam_schedule enable row level security;
 alter table public.exam_settings add column if not exists schedule_title text not null default '';
 -- ملاحظة: في قاعدة البيانات الحية أُنشئت نسختا exam_generate_draft2 و exam_reset_day2 بنفس منطق الدالتين أعلاه، والواجهة تستدعيهما أولاً.
+
+-- v2.5 (2026-11-30): أساسي فقط + صف القاعة + الصفوف الأساسية
+alter table public.exam_teachers add column if not exists basic_only boolean not null default false;
+alter table public.exam_rooms add column if not exists stage text not null default '';
+alter table public.exam_settings add column if not exists basic_grades text[] not null default '{الرابع,الخامس,السادس,السابع,الثامن}';
+create function public.exam_generate_draft3()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare avail bigint[]; weak bigint[]; basic bigint[]; used bigint[] := '{}'; rr record; need int := 0; filled int := 0;
+        v1 bigint; v2 bigint; cap int; paired int := 0; unpaired int := 0; isbasic boolean; bg text[];
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_teachers set status = 'متاح', reason = '' where status in ('احتياط', 'استراحة');
+  select coalesce(array_agg(id order by burden, random()), '{}') into avail from public.exam_teachers where status = 'متاح';
+  select coalesce(array_agg(id), '{}') into weak from public.exam_teachers where needs_support;
+  select coalesce(basic_grades, '{}') into bg from public.exam_settings where id = 1;
+  select coalesce(array_agg(id), '{}') into basic from public.exam_teachers where basic_only;
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  -- القاعات الأساسية أولاً حتى يحصل المقيّدون بالأساسي على مكانهم
+  for rr in select id, capacity, active, stage from public.exam_rooms order by (stage = any(bg)) desc, sort_order, id loop
+    continue when not rr.active;
+    isbasic := rr.stage = any(bg);
+    cap := rr.capacity; v1 := null; v2 := null;
+    select x into v1 from unnest(avail) with ordinality u(x, o)
+      where not (x = any(used)) and (isbasic or not (x = any(basic))) order by o limit 1;
+    if v1 is not null then used := used || v1; end if;
+    if v1 is not null and v1 = any(weak) then
+      select x into v2 from unnest(avail) with ordinality u(x, o)
+        where not (x = any(used)) and not (x = any(weak)) and (isbasic or not (x = any(basic))) order by o limit 1;
+      if v2 is not null then used := used || v2; paired := paired + 1; else unpaired := unpaired + 1; end if;
+      if cap = 1 then cap := 2; update public.exam_rooms set capacity = 2, support_auto = true where id = rr.id; end if;
+    elsif cap = 2 then
+      select x into v2 from unnest(avail) with ordinality u(x, o)
+        where not (x = any(used)) and (isbasic or not (x = any(basic))) and (v1 is not null or not (x = any(weak))) order by o limit 1;
+      if v2 is not null then used := used || v2; end if;
+    end if;
+    need := need + cap;
+    filled := filled + (v1 is not null)::int + (v2 is not null)::int;
+    update public.exam_rooms set p1 = v1, p2 = v2 where id = rr.id;
+  end loop;
+  perform public.exam_log('توليد جدول مبدئي', 'توزيع آلي: ' || filled || ' من ' || need || ' مقعد مراقبة'
+    || case when paired + unpaired > 0 then ' — مساند تلقائي لـ ' || paired || ' معلم' || case when unpaired > 0 then ' (تعذر لـ ' || unpaired || ')' else '' end else '' end);
+  return json_build_object('filled', filled, 'needed', need, 'available', coalesce(array_length(avail, 1), 0), 'paired', paired, 'unpaired', unpaired,
+    'basicRooms', (select count(*) from public.exam_rooms where active and stage = any(bg)));
+end $function$;
+grant execute on function public.exam_generate_draft3() to authenticated;
+
+create function public.exam_set_flag(p_ids bigint[], p_flag text, p_on boolean)
+returns int language plpgsql security definer set search_path to 'public' as $function$
+declare n int;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  if p_flag = 'needs_support' then update public.exam_teachers set needs_support = p_on where id = any(p_ids);
+  elsif p_flag = 'basic_only' then update public.exam_teachers set basic_only = p_on where id = any(p_ids);
+  else raise exception 'خيار غير معروف'; end if;
+  get diagnostics n = row_count;
+  perform public.exam_log(case p_flag when 'needs_support' then 'يحتاج مسانداً' else 'أساسي فقط' end || case when p_on then '' else ' (إلغاء)' end,
+    (select string_agg(name, '، ') from public.exam_teachers where id = any(p_ids)));
+  return n;
+end $function$;
+grant execute on function public.exam_set_flag(bigint[], text, boolean) to authenticated;
