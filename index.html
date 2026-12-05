@@ -327,7 +327,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.6</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.7</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -956,6 +956,14 @@ function teacherOptions(current, roomId){
   return opts.join("");
 }
 
+const STREAMS = ["الصحي","الهندسي","الأعمال","اللغات"];
+function gradeLine(r){
+  if (!r || !r.stage) return "";
+  const inner = ((r.name || "").match(/\(([^)]+)\)/) || [])[1] || "";
+  const sec = inner.split(/\s+/)[1] || "";
+  if (STREAMS.includes(r.stage)) return "التوجيهي – " + r.stage.replace(/^ال/, "") + (sec ? " " + sec : "");
+  return "الصف " + r.stage + (sec ? " – شعبة " + sec : "");
+}
 function basicGrades(){ return S.settings.basic_grades || ["الرابع","الخامس","السادس","السابع","الثامن"]; }
 function isBasicRoom(r){ return !!r.stage && basicGrades().includes(r.stage); }
 function renderAdminRooms(){
@@ -981,7 +989,7 @@ function renderAdminRooms(){
     };
     const notes = [!r.active ? `<span class="badge b-closed">مغلقة</span>` : "", r.emergency ? `<span class="badge b-emergency" title="${esc(r.emergency_reason)}"><i class="fa-solid fa-bolt"></i> ${esc(r.emergency_reason || "استبدال طارئ")}</span>` : "", unfilled ? `<span class="badge b-غائب">ناقصة</span>` : "", r.support_auto ? `<span class="badge b-support" title="أضيف مراقب مساند تلقائياً لهذا اليوم"><i class="fa-solid fa-handshake-angle"></i> مساند</span>` : ""].join(" ");
     return `<tr class="${!r.active ? "closed" : ""} ${unfilled ? "unfilled" : ""}">
-      <td><b>${esc(r.name)}</b> <button class="btn btn-sm btn-ghost btn-icon" style="width:26px;height:26px" title="إعادة تسمية" onclick="renameRoom(${r.id})"><i class="fa-solid fa-pen fa-xs"></i></button>
+      <td><b>${esc(r.name)}</b>${gradeLine(r) ? `<div class="small" style="color:var(--accent);font-weight:700">${esc(gradeLine(r))}</div>` : ""} <button class="btn btn-sm btn-ghost btn-icon" style="width:26px;height:26px" title="إعادة تسمية" onclick="renameRoom(${r.id})"><i class="fa-solid fa-pen fa-xs"></i></button>
         <div><select title="الصف في هذه القاعة" onchange="updRoom(${r.id},{stage:this.value})" style="padding:3px 6px;font-size:12px;margin-top:4px;${isBasicRoom(r) ? "border-color:var(--accent);" : ""}"><option value="">الصف: غير محدد</option>${GRADES.map(g => `<option ${r.stage===g?"selected":""}>${g}</option>`).join("")}</select>${isBasicRoom(r) ? ` <span class="badge b-other" style="font-size:11px">أساسي</span>` : ""}</div></td>
       <td><select onchange="updRoom(${r.id},{capacity:+this.value})"><option value="2" ${r.capacity===2?"selected":""}>مراقبان</option><option value="1" ${r.capacity===1?"selected":""}>مراقب واحد</option></select></td>
       <td><select onchange="updRoom(${r.id},{active:this.value==='1'})"><option value="1" ${r.active?"selected":""}>مفعلة</option><option value="0" ${!r.active?"selected":""}>مغلقة</option></select></td>
@@ -1056,7 +1064,7 @@ function renderPublic(){
     const mine = me && (r.p1 === me.id || r.p2 === me.id);
     const p2 = !r.active || r.capacity === 1 ? `<span class="muted">—</span>` : esc(tName(r.p2));
     const note = !r.active ? `<span class="badge b-closed">قاعة مغلقة</span>` : r.emergency ? `<span class="badge b-emergency"><i class="fa-solid fa-bolt"></i> استبدال طارئ</span>` : "";
-    return `<tr class="${!r.active?"closed":""} ${mine?"mine":""}"><td><b>${esc(r.name)}</b></td><td>${r.active ? esc(tName(r.p1)) : "—"}</td><td>${p2}</td><td>${note}</td></tr>`;
+    return `<tr class="${!r.active?"closed":""} ${mine?"mine":""}"><td style="white-space:nowrap"><b>${esc(r.name)}</b>${gradeLine(r) ? `<div class="small" style="color:var(--accent);font-weight:700">${esc(gradeLine(r))}</div>` : ""}</td><td>${r.active ? esc(tName(r.p1)) : "—"}</td><td>${p2}</td><td>${note}</td></tr>`;
   }).join("") : `<tr><td colspan="4"><div class="empty-state">لا نتائج</div></td></tr>`;
 }
 
@@ -1105,7 +1113,7 @@ function renderMine(){
     if (room) {
       const partnerId = room.p1 === me.id ? room.p2 : room.p1;
       const partner = room.capacity === 2 && partnerId != null ? tName(partnerId) : null;
-      html = `<div class="mine-card"><div>مرحباً ${esc(me.name)}، مكانك اليوم في</div><div class="room">${esc(room.name)}</div>
+      html = `<div class="mine-card"><div>مرحباً ${esc(me.name)}، مكانك اليوم في</div><div class="room">${esc(room.name)}</div>${gradeLine(room) ? `<div style="display:inline-block;background:rgba(255,255,255,.2);border-radius:999px;padding:6px 18px;font-size:20px;font-weight:800;margin-bottom:8px">${esc(gradeLine(room))}</div>` : ""}
         <div>${room.p1 === me.id ? "المراقب الأساسي" : "المراقب المساند"}</div>
         ${partner ? `<div class="partner"><i class="fa-solid fa-user-group"></i> زميلك: ${esc(partner)}</div>` : ""}${when}</div>`;
     } else if (me.status === "احتياط") html = `<div class="mine-card standby"><div>${esc(me.name)}</div><div class="room">احتياط</div><div>يرجى التواجد في غرفة المعلمين والاستعداد لأي استدعاء طارئ.</div>${when}</div>`;
@@ -1177,7 +1185,7 @@ async function cmdNewDay(){
 async function updRoom(id, patch){ await run(sb.from("exam_rooms").update(patch.active === false ? { ...patch, p1:null, p2:null, emergency:false, emergency_reason:"" } : patch.capacity === 1 ? { ...patch, p2:null } : patch).eq("id", id), "تم الحفظ"); }
 async function renameRoom(id){ const r = S.rooms.find(x => x.id === id); const v = await promptBox("إعادة تسمية القاعة", `الاسم الحالي: <b>${esc(r.name)}</b>`, "الاسم الجديد"); if (v) await run(sb.from("exam_rooms").update({ name:v }).eq("id", id), "تم تغيير الاسم"); }
 async function cmdAddRoom(){
-  let max = 0; S.rooms.forEach(r => { const m = r.name.match(/(\d+)\s*$/); if (m) max = Math.max(max, +m[1]); });
+  let max = 0; S.rooms.forEach(r => { const m = r.name.match(/(\d+)/); if (m) max = Math.max(max, +m[1]); });
   const v = await promptBox("إضافة قاعة", "اسم القاعة الجديدة:", "قاعة " + (max+1), false);
   if (v === null) return;
   const sort = S.rooms.reduce((m, r) => Math.max(m, r.sort_order), 0) + 1;
@@ -1337,7 +1345,7 @@ function printDoc({ dateStr, start, end, period, rooms, standby }){
   const dayName = dateStr ? (() => { const [y,m,d] = dateStr.split("-").map(Number); return new Date(y,m-1,d).toLocaleDateString("ar-EG",{weekday:"long"}); })() : "";
   const w = window.open("", "_blank");
   if (!w) return toast("اسمح بالنوافذ المنبثقة للطباعة", true);
-  const body = rooms.filter(r => r.active).map((r,i) => `<tr><td>${esc(r.room)}</td><td>${esc(r.p1 || "")}</td><td></td><td>${r.capacity === 1 ? "—" : esc(r.p2 || "")}</td><td>${r.capacity === 1 ? "—" : ""}</td></tr>`).join("");
+  const body = rooms.filter(r => r.active).map((r,i) => `<tr><td><b>${esc(r.room)}</b>${r.grade ? `<br><span style="font-size:11px">${esc(r.grade)}</span>` : ""}</td><td>${esc(r.p1 || "")}</td><td></td><td>${r.capacity === 1 ? "—" : esc(r.p2 || "")}</td><td>${r.capacity === 1 ? "—" : ""}</td></tr>`).join("");
   w.document.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="UTF-8"><title>جدول المراقبة</title>
   <style>body{font-family:Tahoma,Arial,sans-serif;color:#000;margin:0;padding:8mm}
   .hd{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px double #000;padding-bottom:8px;margin-bottom:12px}
@@ -1359,7 +1367,7 @@ function printDoc({ dateStr, start, end, period, rooms, standby }){
   w.document.close();
 }
 function currentSnapshot(){
-  return S.rooms.map(r => ({ room:r.name, capacity:r.capacity, active:r.active, p1: r.p1 != null ? tName(r.p1) : "", p2: r.capacity === 2 && r.p2 != null ? tName(r.p2) : "" }));
+  return S.rooms.map(r => ({ room:r.name, grade:gradeLine(r), capacity:r.capacity, active:r.active, p1: r.p1 != null ? tName(r.p1) : "", p2: r.capacity === 2 && r.p2 != null ? tName(r.p2) : "" }));
 }
 function printSchedule(){
   const s = S.settings;
@@ -1371,7 +1379,7 @@ function scheduleText(){
   let t = `📋 *جدول المراقبة — ${s.school_name || ""}*\n`;
   if (s.period_name) t += `${s.period_name}\n`;
   t += `📅 ${fmtDate(s.exam_date)}\n⏰ ${s.exam_start || "—"} إلى ${s.exam_end || "—"}\n\n`;
-  S.rooms.filter(r => r.active).forEach(r => { t += `▪️ *${r.name}*: ${tName(r.p1)}${r.capacity === 2 ? " + " + tName(r.p2) : ""}\n`; });
+  S.rooms.filter(r => r.active).forEach(r => { t += `▪️ *${r.name}*${gradeLine(r) ? " — " + gradeLine(r) : ""}: ${tName(r.p1)}${r.capacity === 2 ? " + " + tName(r.p2) : ""}\n`; });
   const sbl = S.teachers.filter(x => x.status === "احتياط").map(x => x.name);
   if (sbl.length) t += `\n🟡 *الاحتياط*: ${sbl.join("، ")}\n`;
   return t;
