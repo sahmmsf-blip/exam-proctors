@@ -626,3 +626,4 @@ begin
   return n;
 end $function$;
 grant execute on function public.exam_set_flag(bigint[], text, boolean) to authenticated;
+alter table public.exam_schedule add column if not exists archived boolean not null default false;

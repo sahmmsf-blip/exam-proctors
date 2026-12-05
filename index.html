@@ -327,7 +327,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.5</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.6</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -853,7 +853,7 @@ async function loadAll(manual){
       sb.from("exam_settings").select("*").eq("id", 1).single(),
       sb.from("exam_rooms").select("*").order("sort_order").order("id"),
       sb.rpc("exam_get_teachers"),
-      sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").order("exam_date").order("grade_order")
+      sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").eq("archived", false).order("exam_date").order("grade_order")
     ];
     if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only").or("needs_support.eq.true,basic_only.eq.true"));
     const res = await Promise.all(q);
