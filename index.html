@@ -320,6 +320,8 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <p id="login-school">مدرسة جميل شاكر الثانوية للبنين</p>
       <form id="login-form" autocomplete="on" novalidate>
         <input type="email" id="login-email" class="hidden" placeholder="البريد الإلكتروني" autocomplete="username">
+        <input type="text" id="login-nid" placeholder="الرقم الوطني (للمعلمين)" inputmode="numeric" autocomplete="off" dir="ltr">
+        <div class="small muted" style="margin:-6px 0 10px">المعلم: رقمه الوطني وكلمة السر. المدير: اترك الرقم الوطني فارغاً.</div>
         <div style="position:relative;margin-bottom:12px"><input type="password" id="login-pass" name="exam-code" placeholder="أدخل رمز الدخول" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" dir="ltr" style="padding-inline-start:44px;width:100%;margin-bottom:0"><button type="button" id="login-eye" title="إظهار الرمز" style="position:absolute;left:8px;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--muted);cursor:pointer;font-size:16px;padding:6px"><i class="fa-solid fa-eye"></i></button></div>
         <button class="btn btn-primary" id="login-btn" type="button"><i class="fa-solid fa-right-to-bracket"></i> دخول إلى المنصة</button>
       </form>
@@ -327,7 +329,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.7</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.8</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -445,6 +447,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
             <h3 class="card-title"><i class="fa-solid fa-users-gear"></i> إدارة الكادر <span class="badge b-other" id="teachers-count"></span></h3>
             <div class="row">
               <button class="btn" onclick="openImport()"><i class="fa-solid fa-file-import"></i> إضافة / استيراد</button>
+              <button class="btn" onclick="importNids()"><i class="fa-solid fa-id-card"></i> الأرقام الوطنية</button>
               <button class="btn" onclick="exportCSV()"><i class="fa-solid fa-file-excel" style="color:#16a34a"></i> تصدير Excel</button>
             </div>
           </div>
@@ -546,7 +549,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 
       <!-- ===== مكاني اليوم (معلم) ===== -->
       <section class="view" id="v-mine">
-        <div class="card" style="margin-bottom:18px">
+        <div class="card" style="margin-bottom:18px" id="my-name-card">
           <label class="field">اختر اسمك (يُحفظ على جهازك)</label>
           <select id="my-name" style="width:100%" onchange="setMyName(this.value)"></select>
         </div>
@@ -643,7 +646,7 @@ const NAV = {
 
 let sb = null;
 const GRADES = ["الرابع","الخامس","السادس","السابع","الثامن","التاسع","العاشر","الحادي عشر","الصحي","الهندسي","الأعمال","اللغات"];
-const S = { role:null, settings:{}, teachers:[], rooms:[], schedule:[], support:new Set(), basic:new Set(), audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
+const S = { nid:new Map(), me:null, role:null, settings:{}, teachers:[], rooms:[], schedule:[], support:new Set(), basic:new Set(), audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
 const LS = { get(k,d){ try{ const v = localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 
 /* ---------------- أدوات ---------------- */
@@ -785,7 +788,8 @@ async function doLogin(){
   loginBusy = true;
   const btn = $("login-btn"); btn.disabled = true; btn.innerHTML = `<i class="fa-solid fa-spinner spin"></i> جاري التحقق...`;
   try {
-    const tries = email ? [email] : [CFG.ADMIN_EMAIL, CFG.TEACHER_EMAIL];
+    const nid = normPass($("login-nid").value).replace(/\D/g, "");
+    const tries = email ? [email] : nid ? [nid + "@t.jamil-shaker.school"] : [CFG.ADMIN_EMAIL, CFG.TEACHER_EMAIL];
     let ok = false, lastErr = null;
     for (const em of tries) {
       const variants = [...new Set([normPass(pass), pass])];
@@ -797,7 +801,7 @@ async function doLogin(){
       if (ok || (lastErr && !/invalid|credentials/i.test(lastErr.message || ""))) break;
     }
     $("login-err").style.color = "";
-    if (!ok) { const m = lastErr?.message || ""; $("login-err").textContent = /invalid|credentials/i.test(m) ? "رمز الدخول غير صحيح!" : /fetch|network/i.test(m) ? "تعذر الاتصال بالخادم، تحقق من الإنترنت" : ("خطأ: " + m); return; }
+    if (!ok) { const m = lastErr?.message || ""; $("login-err").textContent = /invalid|credentials/i.test(m) ? ($("login-nid").value.trim() ? "الرقم الوطني أو كلمة السر غير صحيحة" : "رمز الدخول غير صحيح!") : /fetch|network/i.test(m) ? "تعذر الاتصال بالخادم، تحقق من الإنترنت" : ("خطأ: " + m); return; }
     $("login-pass").value = "";
     await enterApp();
   } catch(e) { $("login-err").style.color = ""; $("login-err").textContent = errMsg(e); }
@@ -820,6 +824,9 @@ async function enterApp(){
   $("role-label").textContent = role === "admin" ? "لوحة الإدارة" : "بوابة المعلم";
   buildNav();
   fillTimeSelects();
+  S.me = null;
+  if (role === "teacher") { try { const r = await sb.rpc("exam_my_teacher"); const m = r.data && r.data[0]; if (m) { S.me = m; LS.set("exam.myName", m.name); } } catch(e) {} }
+  $("my-name-card").classList.toggle("hidden", !!S.me);
   await loadAll();
   const want = (location.hash||"").slice(1);
   go(NAV[role].some(n => n.id === want) ? want : (role === "admin" ? "dashboard" : "mine"));
@@ -855,12 +862,12 @@ async function loadAll(manual){
       sb.rpc("exam_get_teachers"),
       sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").eq("archived", false).order("exam_date").order("grade_order")
     ];
-    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only").or("needs_support.eq.true,basic_only.eq.true"));
+    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only,national_id"));
     const res = await Promise.all(q);
     for (const [i, r] of res.entries()) if (r.error && i !== 3 && i !== 5) throw r.error;
     S.settings = res[0].data || {}; S.rooms = res[1].data || []; S.teachers = res[2].data || [];
     S.schedule = res[3].error ? [] : (res[3].data || []);
-    if (isAdmin()) { S.audits = res[4].data || []; const fl = res[5].error ? [] : (res[5].data || []); S.support = new Set(fl.filter(x => x.needs_support).map(x => x.id)); S.basic = new Set(fl.filter(x => x.basic_only).map(x => x.id)); }
+    if (isAdmin()) { S.audits = res[4].data || []; const fl = res[5].error ? [] : (res[5].data || []); S.support = new Set(fl.filter(x => x.needs_support).map(x => x.id)); S.basic = new Set(fl.filter(x => x.basic_only).map(x => x.id)); S.nid = new Map(fl.filter(x => x.national_id).map(x => [x.id, x.national_id])); }
     S.loaded = true;
     renderAll();
     if (manual) toast("تم تحديث البيانات");
@@ -1009,12 +1016,12 @@ function renderTeachers(){
   const rows = S.teachers.filter(t => (S.tFilter === "all" || t.status === S.tFilter) && (!q || t.name.includes(q)));
   $("admin-teachers").innerHTML = rows.length ? rows.map(t => `<tr>
       <td><input type="checkbox" ${S.selected.has(t.id)?"checked":""} onchange="toggleSel(${t.id},this.checked)"></td>
-      <td><b>${esc(t.name)}</b>${S.support.has(t.id) ? ` <span class="badge b-support" title="يوضع معه معلم مساند تلقائياً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</span>` : ""}${S.basic.has(t.id) ? ` <span class="badge b-other" title="يراقب في قاعات الصفوف الأساسية فقط"><i class="fa-solid fa-child"></i> أساسي فقط</span>` : ""}</td>
+      <td><b>${esc(t.name)}</b>${S.support.has(t.id) ? ` <span class="badge b-support" title="يوضع معه معلم مساند تلقائياً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</span>` : ""}${S.basic.has(t.id) ? ` <span class="badge b-other" title="يراقب في قاعات الصفوف الأساسية فقط"><i class="fa-solid fa-child"></i> أساسي فقط</span>` : ""}<div class="small ${S.nid.has(t.id) ? "muted" : ""}" style="${S.nid.has(t.id) ? "" : "color:var(--danger)"}">${S.nid.has(t.id) ? `<i class="fa-solid fa-id-card"></i> ${esc(S.nid.get(t.id))}` : "بلا حساب دخول"}</div></td>
       <td><select onchange="singleStatus(${t.id},this)" style="padding:5px 8px;font-size:13px">${STATUSES.map(s => `<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select></td>
       <td class="small muted">${esc(t.reason) || "—"}</td>
       <td>${roomOf(t.id) ? `<span class="badge b-other">${esc(roomOf(t.id))}</span>` : `<span class="muted">—</span>`}</td>
       <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden-1})">−</button><b style="min-width:26px;text-align:center">${t.burden}</b><button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden+1})">+</button></div></td>
-      <td style="white-space:nowrap"><button class="btn btn-sm btn-ghost btn-icon" title="تعديل الاسم" onclick="renameTeacher(${t.id})"><i class="fa-solid fa-pen"></i></button><button class="btn btn-sm btn-ghost btn-icon" title="حذف" onclick="delTeacher(${t.id})"><i class="fa-solid fa-trash" style="color:var(--danger)"></i></button></td>
+      <td style="white-space:nowrap"><button class="btn btn-sm btn-ghost btn-icon" title="الرقم الوطني وحساب الدخول" onclick="setNid(${t.id})"><i class="fa-solid fa-id-card" style="color:var(--accent)"></i></button><button class="btn btn-sm btn-ghost btn-icon" title="تعديل الاسم" onclick="renameTeacher(${t.id})"><i class="fa-solid fa-pen"></i></button><button class="btn btn-sm btn-ghost btn-icon" title="حذف" onclick="delTeacher(${t.id})"><i class="fa-solid fa-trash" style="color:var(--danger)"></i></button></td>
     </tr>`).join("") : `<tr><td colspan="7"><div class="empty-state"><i class="fa-solid fa-user-plus"></i>لا يوجد معلمون. اضغط "إضافة / استيراد" لإضافتهم.</div></td></tr>`;
   $("sel-count").textContent = S.selected.size;
   $("chk-all").checked = rows.length > 0 && rows.every(t => S.selected.has(t.id));
@@ -1263,6 +1270,29 @@ async function setBurden(id, v){ if (v < 0) return; await run(sb.from("exam_teac
 async function renameTeacher(id){ const t = S.teachers.find(x => x.id === id); const v = await promptBox("تعديل الاسم", `الاسم الحالي: <b>${esc(t.name)}</b>`, "الاسم الجديد"); if (v) await run(sb.from("exam_teachers").update({ name:v }).eq("id", id), "تم تعديل الاسم"); }
 async function delTeacher(id){ const t = S.teachers.find(x => x.id === id); if (await confirmBox("حذف معلم", `حذف <b>${esc(t.name)}</b> من الكادر نهائياً؟ سيُزال من أي قاعة معيّن فيها.`, "حذف", "btn-danger")) await run(sb.from("exam_teachers").delete().eq("id", id), "تم الحذف"); }
 
+async function setNid(id){
+  const t = S.teachers.find(x => x.id === id);
+  const v = await promptBox("حساب دخول المعلم", `الرقم الوطني لـ <b>${esc(t.name)}</b>${S.nid.has(id) ? ` (الحالي: ${esc(S.nid.get(id))})` : ""}<br><span class="small muted">يدخل المعلم برقمه الوطني وكلمة السر 11111</span>`, "الرقم الوطني");
+  if (!v) return;
+  await run(sb.rpc("exam_create_teacher_account", { p_teacher:id, p_nid: normPass(v) }), "تم إنشاء حساب الدخول");
+}
+async function importNids(){
+  const v = await modal(`<i class="fa-solid fa-id-card" style="color:var(--accent)"></i> استيراد الأرقام الوطنية`,
+    `<p class="small" style="margin-top:0">الصق في كل سطر: <b>اسم المعلم</b> و<b>الرقم الوطني</b> (يمكن النسخ من Excel مباشرة). يُنشأ لكل معلم حساب دخول كلمة سره 11111.</p><textarea id="nid-text" style="min-height:220px;width:100%" placeholder="محمد احمد محمد عوده	9801234567"></textarea>`,
+    [{ label:"استيراد", cls:"btn-primary", value:() => $("nid-text").value }], () => $("nid-text").focus());
+  if (!v) return;
+  const norm = x => x.replace(/\s+/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي");
+  let ok = 0; const miss = [];
+  for (const line of v.split(/\n/).map(x => x.trim()).filter(Boolean)) {
+    const nid = (normPass(line).match(/\d{6,}/) || [])[0]; const name = line.replace(/[\d\u0660-\u0669]+/g, "").trim();
+    const t = nid && S.teachers.find(x => norm(x.name) === norm(name));
+    if (!t) { miss.push(line); continue; }
+    const r = await sb.rpc("exam_create_teacher_account", { p_teacher:t.id, p_nid:nid }); if (r.error) miss.push(line + " — " + errMsg(r.error)); else ok++;
+  }
+  toast(`تم إنشاء ${ok} حساب` + (miss.length ? ` • لم يُطابق ${miss.length}` : ""), !!miss.length && !ok);
+  if (miss.length) await confirmBox("أسطر لم تُطابق", miss.map(esc).join("<br>"), "حسناً");
+  scheduleReload(100);
+}
 async function openImport(){
   const v = await modal(`<i class="fa-solid fa-file-import" style="color:var(--accent)"></i> إضافة / استيراد معلمين`,
     `<p style="margin-top:0" class="small">اكتب اسماً في كل سطر. ولنقل الأعباء من الشيت القديم: انسخ عمودي <b>اسم المعلم</b> و<b>العبء التراكمي</b> معاً من Google Sheets والصقهما هنا (يُفصل بينهما تلقائياً).</p>

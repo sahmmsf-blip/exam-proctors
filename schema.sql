@@ -627,3 +627,8 @@ begin
 end $function$;
 grant execute on function public.exam_set_flag(bigint[], text, boolean) to authenticated;
 alter table public.exam_schedule add column if not exists archived boolean not null default false;
+
+-- v2.8 (2026-12-05): حساب لكل معلم (الرقم الوطني + كلمة سر)
+alter table public.exam_teachers add column if not exists national_id text unique;
+alter table public.exam_teachers add column if not exists user_id uuid unique;
+-- الدالتان exam_my_teacher() و exam_create_teacher_account(bigint,text,text) مُنشأتان في القاعدة الحية (بريد الحساب: <الرقم الوطني>@t.jamil-shaker.school)
