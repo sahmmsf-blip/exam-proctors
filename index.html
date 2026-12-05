@@ -329,7 +329,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.8</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.9</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -463,6 +463,10 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
             <button class="btn btn-sm btn-ghost" onclick="bulkFlag('needs_support',false)"><i class="fa-solid fa-xmark"></i> إلغاء المساند</button>
             <button class="btn btn-sm" onclick="bulkFlag('basic_only',true)" title="لا يُوزَّع إلا على قاعات الصفوف الأساسية"><i class="fa-solid fa-child"></i> أساسي فقط</button>
             <button class="btn btn-sm btn-ghost" onclick="bulkFlag('basic_only',false)"><i class="fa-solid fa-xmark"></i> إلغاء أساسي فقط</button>
+            <button class="btn btn-sm" onclick="bulkFlag('floor_sup',true)" title="لا يكون مراقباً أساسياً، بل مسانداً مع الضعاف فقط"><i class="fa-solid fa-stairs"></i> مشرف طابق</button>
+            <button class="btn btn-sm btn-ghost" onclick="bulkFlag('floor_sup',false)"><i class="fa-solid fa-xmark"></i> إلغاء مشرف</button>
+            <button class="btn btn-sm" onclick="bulkFlag('exempt',true)" title="مستثنى دائماً من المراقبة (مساعد مدير، لجنة...)"><i class="fa-solid fa-ban"></i> مستثنى دائماً</button>
+            <button class="btn btn-sm btn-ghost" onclick="bulkFlag('exempt',false)"><i class="fa-solid fa-xmark"></i> إلغاء الاستثناء</button>
           </div>
           <div class="row" style="margin-bottom:12px">
             <input type="text" class="grow" id="t-search" placeholder="بحث باسم المعلم..." oninput="renderTeachers()">
@@ -646,7 +650,7 @@ const NAV = {
 
 let sb = null;
 const GRADES = ["الرابع","الخامس","السادس","السابع","الثامن","التاسع","العاشر","الحادي عشر","الصحي","الهندسي","الأعمال","اللغات"];
-const S = { nid:new Map(), me:null, role:null, settings:{}, teachers:[], rooms:[], schedule:[], support:new Set(), basic:new Set(), audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
+const S = { floor:new Set(), exempt:new Set(), nid:new Map(), me:null, role:null, settings:{}, teachers:[], rooms:[], schedule:[], support:new Set(), basic:new Set(), audits:[], archives:[], view:null, roomFilter:"all", tFilter:"all", selected:new Set(), alarmAck:false, loaded:false };
 const LS = { get(k,d){ try{ const v = localStorage.getItem(k); return v===null?d:v; }catch(e){ return d; } }, set(k,v){ try{ localStorage.setItem(k,v); }catch(e){} } };
 
 /* ---------------- أدوات ---------------- */
@@ -859,15 +863,15 @@ async function loadAll(manual){
     const q = [
       sb.from("exam_settings").select("*").eq("id", 1).single(),
       sb.from("exam_rooms").select("*").order("sort_order").order("id"),
-      sb.rpc("exam_get_teachers"),
+      rpcLatest(["exam_get_teachers2","exam_get_teachers"]),
       sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").eq("archived", false).order("exam_date").order("grade_order")
     ];
-    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only,national_id"));
+    if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only,national_id,floor_sup,exempt"));
     const res = await Promise.all(q);
     for (const [i, r] of res.entries()) if (r.error && i !== 3 && i !== 5) throw r.error;
     S.settings = res[0].data || {}; S.rooms = res[1].data || []; S.teachers = res[2].data || [];
     S.schedule = res[3].error ? [] : (res[3].data || []);
-    if (isAdmin()) { S.audits = res[4].data || []; const fl = res[5].error ? [] : (res[5].data || []); S.support = new Set(fl.filter(x => x.needs_support).map(x => x.id)); S.basic = new Set(fl.filter(x => x.basic_only).map(x => x.id)); S.nid = new Map(fl.filter(x => x.national_id).map(x => [x.id, x.national_id])); }
+    if (isAdmin()) { S.audits = res[4].data || []; const fl = res[5].error ? [] : (res[5].data || []); S.support = new Set(fl.filter(x => x.needs_support).map(x => x.id)); S.basic = new Set(fl.filter(x => x.basic_only).map(x => x.id)); S.floor = new Set(fl.filter(x => x.floor_sup).map(x => x.id)); S.exempt = new Set(fl.filter(x => x.exempt).map(x => x.id)); S.nid = new Map(fl.filter(x => x.national_id).map(x => [x.id, x.national_id])); }
     S.loaded = true;
     renderAll();
     if (manual) toast("تم تحديث البيانات");
@@ -957,7 +961,7 @@ function teacherOptions(current, roomId){
   const sorted = [...S.teachers].sort((a,b) => (a.status==="متاح"?0:a.status==="احتياط"?1:2) - (b.status==="متاح"?0:b.status==="احتياط"?1:2) || a.burden - b.burden || a.name.localeCompare(b.name,"ar"));
   sorted.forEach(t => {
     const where = S.rooms.find(r => r.id !== roomId && (r.p1 === t.id || r.p2 === t.id));
-    const extra = [S.support.has(t.id) ? "يحتاج مسانداً" : "", S.basic.has(t.id) ? "أساسي فقط" : "", t.status !== "متاح" ? t.status : "", where ? "في " + where.name : "", "عبء " + t.burden].filter(Boolean).join(" • ");
+    const extra = [S.floor.has(t.id) ? "مشرف طابق" : "", S.exempt.has(t.id) ? "مستثنى" : "", S.support.has(t.id) ? "يحتاج مسانداً" : "", S.basic.has(t.id) ? "أساسي فقط" : "", t.status !== "متاح" ? t.status : "", where ? "في " + where.name : "", "عبء " + t.burden].filter(Boolean).join(" • ");
     opts.push(`<option value="${t.id}" ${t.id === current ? "selected" : ""}>${esc(t.name)} — ${esc(extra)}</option>`);
   });
   return opts.join("");
@@ -1016,7 +1020,7 @@ function renderTeachers(){
   const rows = S.teachers.filter(t => (S.tFilter === "all" || t.status === S.tFilter) && (!q || t.name.includes(q)));
   $("admin-teachers").innerHTML = rows.length ? rows.map(t => `<tr>
       <td><input type="checkbox" ${S.selected.has(t.id)?"checked":""} onchange="toggleSel(${t.id},this.checked)"></td>
-      <td><b>${esc(t.name)}</b>${S.support.has(t.id) ? ` <span class="badge b-support" title="يوضع معه معلم مساند تلقائياً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</span>` : ""}${S.basic.has(t.id) ? ` <span class="badge b-other" title="يراقب في قاعات الصفوف الأساسية فقط"><i class="fa-solid fa-child"></i> أساسي فقط</span>` : ""}<div class="small ${S.nid.has(t.id) ? "muted" : ""}" style="${S.nid.has(t.id) ? "" : "color:var(--danger)"}">${S.nid.has(t.id) ? `<i class="fa-solid fa-id-card"></i> ${esc(S.nid.get(t.id))}` : "بلا حساب دخول"}</div></td>
+      <td><b>${esc(t.name)}</b>${S.support.has(t.id) ? ` <span class="badge b-support" title="يوضع معه معلم مساند تلقائياً"><i class="fa-solid fa-handshake-angle"></i> يحتاج مسانداً</span>` : ""}${S.basic.has(t.id) ? ` <span class="badge b-other" title="يراقب في قاعات الصفوف الأساسية فقط"><i class="fa-solid fa-child"></i> أساسي فقط</span>` : ""}${S.floor.has(t.id) ? ` <span class="badge b-احتياط" title="مشرف طابق: يُوضع فقط مسانداً مع المعلمين الضعاف"><i class="fa-solid fa-stairs"></i> مشرف طابق</span>` : ""}${S.exempt.has(t.id) ? ` <span class="badge b-غائب" title="لا يُوزَّع على المراقبة أبداً"><i class="fa-solid fa-ban"></i> مستثنى</span>` : ""}<div class="small ${S.nid.has(t.id) ? "muted" : ""}" style="${S.nid.has(t.id) ? "" : "color:var(--danger)"}">${S.nid.has(t.id) ? `<i class="fa-solid fa-id-card"></i> ${esc(S.nid.get(t.id))}` : "بلا حساب دخول"}</div></td>
       <td><select onchange="singleStatus(${t.id},this)" style="padding:5px 8px;font-size:13px">${STATUSES.map(s => `<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select></td>
       <td class="small muted">${esc(t.reason) || "—"}</td>
       <td>${roomOf(t.id) ? `<span class="badge b-other">${esc(roomOf(t.id))}</span>` : `<span class="muted">—</span>`}</td>
@@ -1164,7 +1168,7 @@ async function cmdGenerate(){
   const k = kpis();
   const ok = await confirmBox("توليد التوزيع المبدئي", `سيتم توزيع <b>${S.teachers.filter(t=>["متاح","احتياط","استراحة"].includes(t.status)).length}</b> معلماً متاحاً على <b>${k.need}</b> مقعد مراقبة في <b>${k.active}</b> قاعة مفعلة، بدءاً بالأقل عبئاً مع خلط عادل بين المتساوين.<br><br>سيُستبدل التوزيع الحالي. يمكنك التعديل يدوياً بعدها.`, "توليد الآن");
   if (!ok) return;
-  await run(rpcLatest(["exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
+  await run(rpcLatest(["exam_generate_draft4","exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
 }
 async function cmdFinalize(force=false){
   const k = kpis();
@@ -1173,7 +1177,7 @@ async function cmdFinalize(force=false){
     const ok = await confirmBox("اعتماد الجدول ونشره", `${warn}سيتم:<ul style="margin:8px 0"><li>رفع العبء التراكمي لكل مراقب معيّن (+1)</li><li>تعيين <b>${S.settings.standby_count ?? 5}</b> احتياط من الأقل عبئاً، والباقي استراحة</li><li>حفظ نسخة في الأرشيف</li></ul>`, "اعتماد ونشر", "btn-success");
     if (!ok) return;
   }
-  const { data } = await run(sb.rpc("exam_finalize", { p_force: force }));
+  const { data } = await run(rpcLatest(["exam_finalize2","exam_finalize"], { p_force: force }));
   if (data && data.needConfirm) {
     const again = await confirmBox("اعتماد مكرر!", `تم اعتماد جدول لنفس التاريخ والتوقيت مسبقاً (${esc(fmtDT(data.at))}).<br><b style="color:var(--danger)">الاعتماد مرة أخرى سيرفع العبء مرتين.</b> هل أنت متأكد؟`, "نعم، اعتمد مرة أخرى", "btn-danger");
     if (again) return cmdFinalize(true);
@@ -1181,13 +1185,13 @@ async function cmdFinalize(force=false){
 }
 async function cmdClear(){
   const ok = await confirmBox("تفريغ جدول القاعات", "سيتم تفريغ أسماء المراقبين من جميع القاعات.<br><br><b style='color:var(--danger)'>تأكد من اعتماد الجدول أولاً لحفظ عبء اليوم وأرشفته.</b>", "تفريغ", "btn-danger");
-  if (ok) await run(rpc2("exam_reset_day", { p_reset_status:false, p_keep_absences:true }), "تم تفريغ القاعات");
+  if (ok) await run(rpcLatest(["exam_reset_day3","exam_reset_day2","exam_reset_day"], { p_reset_status:false, p_keep_absences:true }), "تم تفريغ القاعات");
 }
 async function cmdNewDay(){
   const v = await modal(`<i class="fa-solid fa-sun" style="color:var(--warning)"></i> تجهيز يوم جديد`,
     `سيتم تفريغ القاعات وإرجاع حالات المعلمين (الاحتياط، الاستراحة، المهام) إلى <b>متاح</b>.<label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" id="keep-abs" checked> إبقاء الغياب والإعفاءات الطبية كما هي</label>`,
     [{ label:"تجهيز", cls:"btn-warning", value:() => ({ keep: $("keep-abs").checked }) }]);
-  if (v) await run(rpc2("exam_reset_day", { p_reset_status:true, p_keep_absences:v.keep }), "تم تجهيز المنصة ليوم جديد");
+  if (v) await run(rpcLatest(["exam_reset_day3","exam_reset_day2","exam_reset_day"], { p_reset_status:true, p_keep_absences:v.keep }), "تم تجهيز المنصة ليوم جديد");
 }
 async function updRoom(id, patch){ await run(sb.from("exam_rooms").update(patch.active === false ? { ...patch, p1:null, p2:null, emergency:false, emergency_reason:"" } : patch.capacity === 1 ? { ...patch, p2:null } : patch).eq("id", id), "تم الحفظ"); }
 async function renameRoom(id){ const r = S.rooms.find(x => x.id === id); const v = await promptBox("إعادة تسمية القاعة", `الاسم الحالي: <b>${esc(r.name)}</b>`, "الاسم الجديد"); if (v) await run(sb.from("exam_rooms").update({ name:v }).eq("id", id), "تم تغيير الاسم"); }
@@ -1253,8 +1257,9 @@ async function bulkStatus(status, needReason){
 }
 async function bulkFlag(flag, on){
   const ids = [...S.selected]; if (!ids.length) return toast("حدد معلماً واحداً على الأقل", true);
-  const msg = flag === "needs_support" ? (on ? `سيوضع مساند تلقائياً مع ${ids.length} معلم` : `أُلغي المساند لـ ${ids.length} معلم`) : (on ? `${ids.length} معلم سيراقبون في الصفوف الأساسية فقط` : `أُلغي قيد الأساسي لـ ${ids.length} معلم`);
-  const { error } = await run(sb.rpc("exam_set_flag", { p_ids: ids, p_flag: flag, p_on: on }), msg);
+  const msg = { floor_sup: on ? `${ids.length} مشرف طابق (مساند للضعاف فقط)` : "أُلغي إشراف الطابق", exempt: on ? `استُثني ${ids.length} معلم من المراقبة` : "أُلغي الاستثناء", removed: `حُذف ${ids.length} معلم من الكادر` }[flag] || (flag === "needs_support" ? (on ? `سيوضع مساند تلقائياً مع ${ids.length} معلم` : `أُلغي المساند لـ ${ids.length} معلم`) : (on ? `${ids.length} معلم سيراقبون في الصفوف الأساسية فقط` : `أُلغي قيد الأساسي لـ ${ids.length} معلم`));
+  if (flag === "removed" && !(await confirmBox("حذف من الكادر", `حذف <b>${ids.length}</b> معلم من الكادر؟ لن يظهروا في القوائم ولن يُوزَّعوا.`, "حذف", "btn-danger"))) return;
+  const { error } = await run(rpcLatest(["exam_set_flag2","exam_set_flag"], { p_ids: ids, p_flag: flag, p_on: on }), msg);
   if (!error) S.selected.clear();
 }
 const notFound = r => r.error && /could not find|PGRST202|does not exist/i.test(r.error.message + " " + (r.error.code||""));

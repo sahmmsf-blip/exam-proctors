@@ -632,3 +632,220 @@ alter table public.exam_schedule add column if not exists archived boolean not n
 alter table public.exam_teachers add column if not exists national_id text unique;
 alter table public.exam_teachers add column if not exists user_id uuid unique;
 -- الدالتان exam_my_teacher() و exam_create_teacher_account(bigint,text,text) مُنشأتان في القاعدة الحية (بريد الحساب: <الرقم الوطني>@t.jamil-shaker.school)
+
+-- ===================== v2.9: مشرفو الطوابق، الاستثناء الدائم، الحذف من الكادر =====================
+alter table public.exam_teachers add column if not exists exempt boolean not null default false;
+alter table public.exam_teachers add column if not exists floor_sup boolean not null default false;
+alter table public.exam_teachers add column if not exists removed boolean not null default false;
+
+create function public.exam_get_teachers2()
+returns table(id bigint, name text, status text, reason text, burden integer)
+language plpgsql stable security definer set search_path to 'public' as $function$
+begin
+  if public.exam_role() is null then raise exception 'غير مصرح' using errcode = '42501'; end if;
+  return query
+    select t.id, t.name, t.status,
+           case when public.exam_is_admin() or t.status <> 'معفى (حالة مرضية)' then t.reason else '' end,
+           t.burden
+    from public.exam_teachers t where not t.removed order by t.name;
+end $function$;
+grant execute on function public.exam_get_teachers2() to authenticated;
+
+create function public.exam_generate_draft4()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare avail bigint[]; sups bigint[]; weak bigint[]; basic bigint[]; used bigint[] := '{}'; rr record; need int := 0; filled int := 0;
+        v1 bigint; v2 bigint; cap int; paired int := 0; unpaired int := 0; isbasic boolean; bg text[];
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_teachers set status = 'متاح', reason = '' where status in ('احتياط', 'استراحة');
+  select coalesce(array_agg(id order by burden, random()), '{}') into avail from public.exam_teachers
+    where status = 'متاح' and not exempt and not removed and not floor_sup;
+  select coalesce(array_agg(id order by burden, random()), '{}') into sups from public.exam_teachers
+    where status = 'متاح' and not exempt and not removed and floor_sup;
+  select coalesce(array_agg(id), '{}') into weak from public.exam_teachers where needs_support;
+  select coalesce(basic_grades, '{}') into bg from public.exam_settings where id = 1;
+  select coalesce(array_agg(id), '{}') into basic from public.exam_teachers where basic_only;
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  for rr in select id, capacity, active, stage from public.exam_rooms order by (stage = any(bg)) desc, sort_order, id loop
+    continue when not rr.active;
+    isbasic := rr.stage = any(bg);
+    cap := rr.capacity; v1 := null; v2 := null;
+    select x into v1 from unnest(avail) with ordinality u(x, o)
+      where not (x = any(used)) and (isbasic or not (x = any(basic))) order by o limit 1;
+    if v1 is not null then used := used || v1; end if;
+    if v1 is not null and v1 = any(weak) then
+      -- مشرف الطابق أولاً، ثم أقل المعلمين عبئاً من غير الضعاف
+      select x into v2 from unnest(sups) with ordinality u(x, o) where not (x = any(used)) order by o limit 1;
+      if v2 is null then
+        select x into v2 from unnest(avail) with ordinality u(x, o)
+          where not (x = any(used)) and not (x = any(weak)) and (isbasic or not (x = any(basic))) order by o limit 1;
+      end if;
+      if v2 is not null then used := used || v2; paired := paired + 1; else unpaired := unpaired + 1; end if;
+      if cap = 1 then cap := 2; update public.exam_rooms set capacity = 2, support_auto = true where id = rr.id; end if;
+    elsif cap = 2 then
+      select x into v2 from unnest(avail) with ordinality u(x, o)
+        where not (x = any(used)) and (isbasic or not (x = any(basic))) and (v1 is not null or not (x = any(weak))) order by o limit 1;
+      if v2 is not null then used := used || v2; end if;
+    end if;
+    need := need + cap;
+    filled := filled + (v1 is not null)::int + (v2 is not null)::int;
+    update public.exam_rooms set p1 = v1, p2 = v2 where id = rr.id;
+  end loop;
+  perform public.exam_log('توليد جدول مبدئي', 'توزيع آلي: ' || filled || ' من ' || need || ' مقعد مراقبة'
+    || case when paired + unpaired > 0 then ' — مساند لـ ' || paired || ' معلم' || case when unpaired > 0 then ' (تعذر لـ ' || unpaired || ')' else '' end else '' end);
+  return json_build_object('filled', filled, 'needed', need, 'available', coalesce(array_length(avail, 1), 0), 'paired', paired, 'unpaired', unpaired,
+    'basicRooms', (select count(*) from public.exam_rooms where active and stage = any(bg)));
+end $function$;
+grant execute on function public.exam_generate_draft4() to authenticated;
+
+create function public.exam_reset_day3(p_reset_status boolean default false, p_keep_absences boolean default true)
+returns text language plpgsql security definer set search_path to 'public' as $function$
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  if p_reset_status then
+    update public.exam_teachers set status = 'متاح', reason = ''
+    where status <> 'متاح' and not exempt and not removed and not (p_keep_absences and status in ('غائب', 'معفى (حالة مرضية)'));
+  end if;
+  perform public.exam_log(case when p_reset_status then 'يوم جديد' else 'تفريغ الجدول' end,
+    'تفريغ أسماء المراقبين' || case when p_reset_status then ' وإرجاع الحالات إلى متاح' || case when p_keep_absences then ' (مع إبقاء الغياب والإعفاءات)' else '' end else '' end);
+  return 'ok';
+end $function$;
+grant execute on function public.exam_reset_day3(boolean, boolean) to authenticated;
+
+create function public.exam_set_flag2(p_ids bigint[], p_flag text, p_on boolean)
+returns int language plpgsql security definer set search_path to 'public' as $function$
+declare n int;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  if p_flag = 'needs_support' then update public.exam_teachers set needs_support = p_on where id = any(p_ids);
+  elsif p_flag = 'basic_only' then update public.exam_teachers set basic_only = p_on where id = any(p_ids);
+  elsif p_flag = 'floor_sup' then update public.exam_teachers set floor_sup = p_on where id = any(p_ids);
+  elsif p_flag = 'exempt' then update public.exam_teachers set exempt = p_on, status = case when p_on and status = 'متاح' then 'موكل بمهمة أخرى' when not p_on then 'متاح' else status end where id = any(p_ids);
+  elsif p_flag = 'removed' then update public.exam_teachers set removed = p_on, status = case when p_on then 'موكل بمهمة أخرى' else 'متاح' end where id = any(p_ids);
+    if p_on then update public.exam_rooms set p1 = null where p1 = any(p_ids); update public.exam_rooms set p2 = null where p2 = any(p_ids); end if;
+  else raise exception 'خيار غير معروف'; end if;
+  get diagnostics n = row_count;
+  perform public.exam_log(case p_flag when 'needs_support' then 'يحتاج مسانداً' when 'basic_only' then 'أساسي فقط' when 'floor_sup' then 'مشرف طابق' when 'exempt' then 'مستثنى من المراقبة' else 'حذف من الكادر' end
+    || case when p_on then '' else ' (إلغاء)' end, (select string_agg(name, '، ') from public.exam_teachers where id = any(p_ids)));
+  return n;
+end $function$;
+grant execute on function public.exam_set_flag2(bigint[], text, boolean) to authenticated;
+
+create function public.exam_finalize2(p_force boolean default false)
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare s public.exam_settings; k text; assigned bigint[]; standby_names jsonb; snap jsonb; arch_id bigint;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  select * into s from public.exam_settings where id = 1 for update;
+  k := coalesce(s.exam_date, current_date)::text || '|' || s.exam_start;
+  if not p_force and s.last_final_key = k then
+    return json_build_object('needConfirm', true, 'at', s.last_final_at);
+  end if;
+  select coalesce(array_agg(x), '{}') into assigned from (
+    select p1 x from public.exam_rooms where active and p1 is not null
+    union select p2 from public.exam_rooms where active and capacity = 2 and p2 is not null) q;
+  update public.exam_teachers set burden = burden + 1, status = 'متاح',
+    reason = case when reason like 'بديل%' then reason else '' end
+  where id = any(assigned);
+  with u as (
+    select id, row_number() over (order by burden, random()) rn from public.exam_teachers
+    where not (id = any(assigned)) and status in ('متاح', 'احتياط', 'استراحة') and not floor_sup and not exempt and not removed)
+  update public.exam_teachers t set status = case when u.rn <= s.standby_count then 'احتياط' else 'استراحة' end, reason = ''
+  from u where t.id = u.id;
+  select coalesce(jsonb_agg(name order by burden, name), '[]') into standby_names from public.exam_teachers where status = 'احتياط';
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'room', r.name, 'capacity', r.capacity, 'active', r.active,
+      'p1', t1.name, 'p2', case when r.capacity = 2 then t2.name end,
+      'emergency', r.emergency, 'reason', r.emergency_reason) order by r.sort_order, r.id), '[]')
+    into snap
+  from public.exam_rooms r left join public.exam_teachers t1 on t1.id = r.p1 left join public.exam_teachers t2 on t2.id = r.p2;
+  insert into public.exam_archives (exam_date, exam_start, exam_end, period_name, rooms, standby, created_by)
+  values (s.exam_date, s.exam_start, s.exam_end, s.period_name, snap, standby_names, public.exam_actor())
+  returning id into arch_id;
+  update public.exam_settings set last_final_key = k, last_final_at = now() where id = 1;
+  perform public.exam_log('اعتماد ونشر', 'اعتماد ' || coalesce(array_length(assigned, 1), 0) || ' مراقب و' || jsonb_array_length(standby_names) || ' احتياط — أرشيف رقم ' || arch_id);
+  return json_build_object('ok', true, 'assigned', coalesce(array_length(assigned, 1), 0), 'standby', jsonb_array_length(standby_names), 'archive', arch_id);
+end $function$;
+grant execute on function public.exam_finalize2(boolean) to authenticated;
+
+create function public.exam_reset_day3(p_reset_status boolean default false, p_keep_absences boolean default true)
+returns text language plpgsql security definer set search_path to 'public' as $function$
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  if p_reset_status then
+    update public.exam_teachers set status = 'متاح', reason = ''
+    where status <> 'متاح' and not exempt and not removed and not (p_keep_absences and status in ('غائب', 'معفى (حالة مرضية)'));
+  end if;
+  perform public.exam_log(case when p_reset_status then 'يوم جديد' else 'تفريغ الجدول' end,
+    'تفريغ أسماء المراقبين' || case when p_reset_status then ' وإرجاع الحالات إلى متاح' || case when p_keep_absences then ' (مع إبقاء الغياب والإعفاءات)' else '' end else '' end);
+  return 'ok';
+end $function$;
+grant execute on function public.exam_reset_day3(boolean, boolean) to authenticated;
+
+create function public.exam_set_flag2(p_ids bigint[], p_flag text, p_on boolean)
+returns int language plpgsql security definer set search_path to 'public' as $function$
+declare n int;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  if p_flag = 'needs_support' then update public.exam_teachers set needs_support = p_on where id = any(p_ids);
+  elsif p_flag = 'basic_only' then update public.exam_teachers set basic_only = p_on where id = any(p_ids);
+  elsif p_flag = 'floor_sup' then update public.exam_teachers set floor_sup = p_on where id = any(p_ids);
+  elsif p_flag = 'exempt' then update public.exam_teachers set exempt = p_on, status = case when p_on and status = 'متاح' then 'موكل بمهمة أخرى' when not p_on then 'متاح' else status end where id = any(p_ids);
+  elsif p_flag = 'removed' then update public.exam_teachers set removed = p_on, status = case when p_on then 'موكل بمهمة أخرى' else 'متاح' end where id = any(p_ids);
+    if p_on then update public.exam_rooms set p1 = null where p1 = any(p_ids); update public.exam_rooms set p2 = null where p2 = any(p_ids); end if;
+  else raise exception 'خيار غير معروف'; end if;
+  get diagnostics n = row_count;
+  perform public.exam_log(case p_flag when 'needs_support' then 'يحتاج مسانداً' when 'basic_only' then 'أساسي فقط' when 'floor_sup' then 'مشرف طابق' when 'exempt' then 'مستثنى من المراقبة' else 'حذف من الكادر' end
+    || case when p_on then '' else ' (إلغاء)' end, (select string_agg(name, '، ') from public.exam_teachers where id = any(p_ids)));
+  return n;
+end $function$;
+grant execute on function public.exam_set_flag2(bigint[], text, boolean) to authenticated;
+
+create function public.exam_finalize2(p_force boolean default false)
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare s public.exam_settings; k text; assigned bigint[]; standby_names jsonb; snap jsonb; arch_id bigint;
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  select * into s from public.exam_settings where id = 1 for update;
+  k := coalesce(s.exam_date, current_date)::text || '|' || s.exam_start;
+  if not p_force and s.last_final_key = k then
+    return json_build_object('needConfirm', true, 'at', s.last_final_at);
+  end if;
+  select coalesce(array_agg(x), '{}') into assigned from (
+    select p1 x from public.exam_rooms where active and p1 is not null
+    union select p2 from public.exam_rooms where active and capacity = 2 and p2 is not null) q;
+  update public.exam_teachers set burden = burden + 1, status = 'متاح',
+    reason = case when reason like 'بديل%' then reason else '' end
+  where id = any(assigned);
+  with u as (
+    select id, row_number() over (order by burden, random()) rn from public.exam_teachers
+    where not (id = any(assigned)) and status in ('متاح', 'احتياط', 'استراحة') and not floor_sup and not exempt and not removed)
+  update public.exam_teachers t set status = case when u.rn <= s.standby_count then 'احتياط' else 'استراحة' end, reason = ''
+  from u where t.id = u.id;
+  select coalesce(jsonb_agg(name order by burden, name), '[]') into standby_names from public.exam_teachers where status = 'احتياط';
+  select coalesce(jsonb_agg(jsonb_build_object(
+      'room', r.name, 'capacity', r.capacity, 'active', r.active,
+      'p1', t1.name, 'p2', case when r.capacity = 2 then t2.name end,
+      'emergency', r.emergency, 'reason', r.emergency_reason) order by r.sort_order, r.id), '[]')
+    into snap
+  from public.exam_rooms r left join public.exam_teachers t1 on t1.id = r.p1 left join public.exam_teachers t2 on t2.id = r.p2;
+  insert into public.exam_archives (exam_date, exam_start, exam_end, period_name, rooms, standby, created_by)
+  values (s.exam_date, s.exam_start, s.exam_end, s.period_name, snap, standby_names, public.exam_actor())
+  returning id into arch_id;
+  update public.exam_settings set last_final_key = k, last_final_at = now() where id = 1;
+  perform public.exam_log('اعتماد ونشر', 'اعتماد ' || coalesce(array_length(assigned, 1), 0) || ' مراقب و' || jsonb_array_length(standby_names) || ' احتياط — أرشيف رقم ' || arch_id);
+  return json_build_object('ok', true, 'assigned', coalesce(array_length(assigned, 1), 0), 'standby', jsonb_array_length(standby_names), 'archive', arch_id);
+end $function$;
+grant execute on function public.exam_finalize2(boolean) to authenticated;
