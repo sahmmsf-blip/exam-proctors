@@ -329,7 +329,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.10</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.11</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -831,11 +831,28 @@ async function enterApp(){
   S.me = null;
   if (role === "teacher") { try { const r = await sb.rpc("exam_my_teacher"); const m = r.data && r.data[0]; if (m) { S.me = m; LS.set("exam.myName", m.name); } } catch(e) {} }
   $("my-name-card").classList.toggle("hidden", !!S.me);
+  await autoTick();
   await loadAll();
   const want = (location.hash||"").slice(1);
   go(NAV[role].some(n => n.id === want) ? want : (role === "admin" ? "dashboard" : "mine"));
   subscribe();
   setInterval(() => loadAll(), 45000); // احتياط في حال انقطاع التحديث اللحظي
+  setInterval(autoTick, 5 * 60000);
+}
+// تجهيز يوم الامتحان تلقائياً من جدول الامتحانات (التاريخ، فتح وإغلاق القاعات، التوزيع، الاحتياط، واعتماد اليوم السابق)
+async function autoTick(){
+  try { const { data } = await withTimeout(sb.rpc("exam_auto_tick"), 20000);
+    if (data && data.changed && data.date) { toast(`تم تجهيز يوم ${fmtDate(data.date)} تلقائياً من جدول الامتحانات`); if (S.settings) loadAll(); }
+  } catch(e) {}
+}
+// تعويض الغائبين تلقائياً بعد إدخال الغياب
+async function autoFix(){
+  if (!isAdmin() || !(S.rooms || []).some(r => r.active && (r.p1 || r.p2))) return;
+  const { data, error } = await rpcLatest(["exam_fix_absences"]);
+  if (error || !data) return;
+  scheduleReload(150);
+  if (data.replaced) toast(`عُوِّض الغياب تلقائياً: ${data.names.join("، ")}`);
+  else if (data.empty) toast(`تنبيه: ${data.empty} مقعد بلا مراقب — لا يوجد بديل متاح`, true);
 }
 
 function buildNav(){
@@ -1253,14 +1270,14 @@ async function bulkStatus(status, needReason){
   let reason = "";
   if (needReason) { reason = await promptBox("تغيير الحالة", `سبب تعيين <b>${ids.length}</b> معلم كـ <b style="color:var(--danger)">${esc(status)}</b>:`, "السبب (للشفافية)"); if (reason === null) return; }
   const { error } = await run(sb.rpc("exam_set_status", { p_ids: ids, p_status: status, p_reason: reason }), `تم تحديث ${ids.length} معلم`);
-  if (!error) S.selected.clear();
+  if (!error) { S.selected.clear(); await autoFix(); }
 }
 async function bulkFlag(flag, on){
   const ids = [...S.selected]; if (!ids.length) return toast("حدد معلماً واحداً على الأقل", true);
   const msg = { floor_sup: on ? `${ids.length} مشرف طابق (مساند للضعاف فقط)` : "أُلغي إشراف الطابق", exempt: on ? `استُثني ${ids.length} معلم من المراقبة` : "أُلغي الاستثناء", removed: `حُذف ${ids.length} معلم من الكادر` }[flag] || (flag === "needs_support" ? (on ? `سيوضع مساند تلقائياً مع ${ids.length} معلم` : `أُلغي المساند لـ ${ids.length} معلم`) : (on ? `${ids.length} معلم سيراقبون في الصفوف الأساسية فقط` : `أُلغي قيد الأساسي لـ ${ids.length} معلم`));
   if (flag === "removed" && !(await confirmBox("حذف من الكادر", `حذف <b>${ids.length}</b> معلم من الكادر؟ لن يظهروا في القوائم ولن يُوزَّعوا.`, "حذف", "btn-danger"))) return;
   const { error } = await run(rpcLatest(["exam_set_flag2","exam_set_flag"], { p_ids: ids, p_flag: flag, p_on: on }), msg);
-  if (!error) S.selected.clear();
+  if (!error) { S.selected.clear(); if (on && ["exempt","removed","floor_sup"].includes(flag)) await autoFix(); }
 }
 const notFound = r => r.error && /could not find|PGRST202|does not exist/i.test(r.error.message + " " + (r.error.code||""));
 async function rpcLatest(names, args){ let r; for (const n of names) { r = await sb.rpc(n, args); if (!notFound(r)) return r; } return r; }
@@ -1269,7 +1286,8 @@ async function singleStatus(id, sel){
   const t = S.teachers.find(x => x.id === id); const status = sel.value;
   let reason = "";
   if (["غائب","معفى (حالة مرضية)","موكل بمهمة أخرى"].includes(status)) { reason = await promptBox("السبب", `سبب تعيين <b>${esc(t.name)}</b> كـ <b>${esc(status)}</b>:`, "السبب"); if (reason === null) { sel.value = t.status; return; } }
-  await run(sb.rpc("exam_set_status", { p_ids:[id], p_status: status, p_reason: reason }), "تم التحديث");
+  const { error } = await run(sb.rpc("exam_set_status", { p_ids:[id], p_status: status, p_reason: reason }), "تم التحديث");
+  if (!error) await autoFix();
 }
 async function setBurden(id, v){ if (v < 0) return; await run(sb.from("exam_teachers").update({ burden: v }).eq("id", id), "تم تعديل العبء"); }
 async function renameTeacher(id){ const t = S.teachers.find(x => x.id === id); const v = await promptBox("تعديل الاسم", `الاسم الحالي: <b>${esc(t.name)}</b>`, "الاسم الجديد"); if (v) await run(sb.from("exam_teachers").update({ name:v }).eq("id", id), "تم تعديل الاسم"); }

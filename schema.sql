@@ -901,3 +901,138 @@ begin
     'basicRooms', (select count(*) from public.exam_rooms where active and stage = any(bg)));
 end $function$;
 grant execute on function public.exam_generate_draft5() to authenticated;
+
+-- ===================== v2.11: تجهيز اليوم تلقائياً من جدول الامتحانات + تعويض الغياب تلقائياً =====================
+create function public.exam_fix_absences()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare rr record; bg text[]; used bigint[]; weak bigint[]; isbasic boolean; v1 bigint; v2 bigint; s2 bigint; r2 bigint;
+        cap int; sa boolean; freed int := 0; repl int := 0; names text[] := '{}';
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  select coalesce(basic_grades, '{}') into bg from public.exam_settings where id = 1;
+  select coalesce(array_agg(id), '{}') into weak from public.exam_teachers where needs_support;
+  -- إخلاء مقاعد الغائبين ومن لم يعد متاحاً
+  update public.exam_rooms r set p1 = null where p1 is not null and exists (select 1 from public.exam_teachers t where t.id = r.p1
+    and (t.status not in ('متاح', 'احتياط', 'استراحة') or t.exempt or t.removed));
+  get diagnostics freed = row_count;
+  update public.exam_rooms r set p2 = null where p2 is not null and exists (select 1 from public.exam_teachers t where t.id = r.p2
+    and (t.status not in ('متاح', 'احتياط', 'استراحة') or t.exempt or t.removed));
+  get diagnostics repl = row_count; freed := freed + repl; repl := 0;
+  select coalesce(array_agg(x), '{}') into used from (select p1 x from public.exam_rooms where active and p1 is not null
+    union select p2 from public.exam_rooms where active and p2 is not null) q;
+  for rr in select * from public.exam_rooms where active order by (stage = any(bg)) desc, sort_order, id loop
+    isbasic := rr.stage = any(bg); v1 := rr.p1; v2 := rr.p2; cap := rr.capacity; sa := rr.support_auto;
+    if v1 is null and v2 is not null and not (v2 = any(weak)) and not (select floor_sup from public.exam_teachers where id = v2) then
+      v1 := v2; v2 := null;   -- المساند يصبح المراقب الأساسي
+    end if;
+    if v1 is null then
+      if v2 is not null then used := array_remove(used, v2); v2 := null; end if;  -- تحرير مشرف الطابق
+      select id into v1 from public.exam_teachers
+        where status in ('احتياط', 'استراحة', 'متاح') and not floor_sup and not exempt and not removed and not needs_support
+          and not (id = any(used)) and (isbasic or not basic_only)
+        order by (status = 'احتياط') desc, burden, random() limit 1;
+      if v1 is not null then used := used || v1; repl := repl + 1; names := names || (select name from public.exam_teachers where id = v1); end if;
+    end if;
+    if v1 is not null and v1 = any(weak) then
+      if v2 is null then
+        s2 := null; r2 := null;
+        select id into s2 from public.exam_teachers where status = 'متاح' and floor_sup and not exempt and not removed and not (id = any(used))
+          order by burden, random() limit 1;
+        select id into r2 from public.exam_teachers where status in ('احتياط', 'استراحة', 'متاح') and not floor_sup and not exempt and not removed
+          and not needs_support and not (id = any(used)) and (isbasic or not basic_only) order by (status = 'احتياط') desc, burden, random() limit 1;
+        if s2 is not null and (r2 is null or (select burden from public.exam_teachers where id = s2) <= (select burden from public.exam_teachers where id = r2) + 1)
+          then v2 := s2; else v2 := r2; end if;
+        if v2 is not null then used := used || v2; repl := repl + 1; names := names || (select name from public.exam_teachers where id = v2); end if;
+      end if;
+      if cap = 1 then cap := 2; sa := true; end if;
+    elsif sa then
+      -- لم يعد في القاعة معلم يحتاج مسانداً
+      if v2 is not null then used := array_remove(used, v2); end if;
+      v2 := null; cap := 1; sa := false;
+    end if;
+    if v1 is distinct from rr.p1 or v2 is distinct from rr.p2 or cap <> rr.capacity or sa <> rr.support_auto then
+      update public.exam_rooms set p1 = v1, p2 = v2, capacity = cap, support_auto = sa where id = rr.id;
+    end if;
+  end loop;
+  update public.exam_teachers set status = 'متاح', reason = '' where status in ('احتياط', 'استراحة') and id = any(used);
+  if freed > 0 or repl > 0 then
+    perform public.exam_log('تعويض الغياب', 'تلقائياً: ' || repl || ' بديل' || case when array_length(names, 1) > 0 then ' (' || array_to_string(names, '، ') || ')' else '' end);
+  end if;
+  return json_build_object('freed', freed, 'replaced', repl, 'names', names,
+    'empty', (select count(*) from public.exam_rooms where active and (p1 is null or (capacity = 2 and p2 is null))));
+end $function$;
+grant execute on function public.exam_fix_absences() to authenticated;
+
+create function public.exam_auto_tick()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare s public.exam_settings; now_l timestamp := now() at time zone 'Asia/Amman'; today date; target date; grades text[];
+        assigned bigint[]; standby_names jsonb; snap jsonb; arch_id bigint; closed boolean := false; adm uuid;
+        o_sub text; o_claims text; d json;
+begin
+  if auth.uid() is null or not exists (select 1 from public.exam_profiles where user_id = auth.uid()) then
+    raise exception 'غير مسموح' using errcode = '42501';
+  end if;
+  today := now_l::date;
+  -- اليوم الهدف: امتحان اليوم حتى الساعة 1 ظهراً، وبعدها أقرب يوم امتحان قادم
+  select min(exam_date) into target from public.exam_schedule
+    where not archived and (exam_date > today or (exam_date = today and now_l::time < time '13:00'));
+  select * into s from public.exam_settings where id = 1 for update;
+  if s.exam_date is not distinct from target then
+    return json_build_object('changed', false, 'date', target);
+  end if;
+  perform set_config('exam.bulk', 'on', true);
+  -- العمليات التلقائية تُنفَّذ وتُسجَّل باسم المدير داخل هذه العملية فقط
+  o_sub := current_setting('request.jwt.claim.sub', true); o_claims := current_setting('request.jwt.claims', true);
+  select p.user_id into adm from public.exam_profiles p where p.role = 'admin' order by (p.display_name = 'المدير') desc limit 1;
+  perform set_config('request.jwt.claim.sub', adm::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', adm, 'role', 'authenticated')::text, true);
+  -- 1) اعتماد اليوم السابق تلقائياً (احتساب العبء + الأرشفة) إن لم يُعتمد
+  if s.exam_date is not null and s.exam_date < coalesce(target, today + 1)
+     and coalesce(s.last_final_key, '') <> s.exam_date::text || '|' || s.exam_start then
+    select coalesce(array_agg(x), '{}') into assigned from (
+      select p1 x from public.exam_rooms where active and p1 is not null
+      union select p2 from public.exam_rooms where active and capacity = 2 and p2 is not null) q;
+    if coalesce(array_length(assigned, 1), 0) > 0 then
+      update public.exam_teachers set burden = burden + 1 where id = any(assigned);
+      select coalesce(jsonb_agg(name order by burden, name), '[]') into standby_names from public.exam_teachers where status = 'احتياط' and not removed;
+      select coalesce(jsonb_agg(jsonb_build_object('room', r.name, 'capacity', r.capacity, 'active', r.active,
+          'p1', t1.name, 'p2', case when r.capacity = 2 then t2.name end, 'emergency', r.emergency, 'reason', r.emergency_reason)
+          order by r.sort_order, r.id), '[]') into snap
+        from public.exam_rooms r left join public.exam_teachers t1 on t1.id = r.p1 left join public.exam_teachers t2 on t2.id = r.p2;
+      insert into public.exam_archives (exam_date, exam_start, exam_end, period_name, rooms, standby, created_by)
+        values (s.exam_date, s.exam_start, s.exam_end, s.period_name, snap, standby_names, 'النظام (اعتماد تلقائي)') returning id into arch_id;
+      update public.exam_settings set last_final_key = s.exam_date::text || '|' || s.exam_start, last_final_at = now() where id = 1;
+      perform public.exam_log('اعتماد تلقائي', 'اعتماد يوم ' || s.exam_date || ': ' || array_length(assigned, 1) || ' مراقب — أرشيف رقم ' || arch_id);
+      closed := true;
+    end if;
+  end if;
+  -- 2) تجهيز اليوم الهدف من جدول الامتحانات
+  update public.exam_teachers set status = 'متاح', reason = '' where status <> 'متاح' and not exempt and not removed;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  if target is null then
+    update public.exam_rooms set active = false, capacity = 1, support_auto = false where active or capacity <> 1 or support_auto;
+    update public.exam_settings set exam_date = null where id = 1;
+    perform set_config('request.jwt.claim.sub', coalesce(o_sub, ''), true);
+    perform set_config('request.jwt.claims', coalesce(o_claims, ''), true);
+    return json_build_object('changed', true, 'closed', closed, 'date', null);
+  end if;
+  select coalesce(array_agg(distinct grade), '{}') into grades from public.exam_schedule where not archived and exam_date = target;
+  update public.exam_rooms set active = (stage <> '' and stage = any(grades)), capacity = 1, support_auto = false
+    where active is distinct from (stage <> '' and stage = any(grades)) or capacity <> 1 or support_auto;
+  update public.exam_settings set exam_date = target where id = 1;
+  perform public.exam_log('تجهيز تلقائي', 'يوم ' || target || ': ' || (select count(*) from public.exam_rooms where active) || ' قاعة للصفوف: ' || array_to_string(grades, '، '));
+  -- 3) التوزيع العادل
+  d := public.exam_generate_draft5();
+  -- 4) الاحتياط: الأقل عبئاً من غير الموزعين، والباقي استراحة (مشرفو الطوابق يبقون في الطوابق)
+  with u as (
+    select id, row_number() over (order by burden, random()) rn from public.exam_teachers
+    where status = 'متاح' and not floor_sup and not exempt and not removed
+      and not exists (select 1 from public.exam_rooms r where r.active and (r.p1 = exam_teachers.id or r.p2 = exam_teachers.id)))
+  update public.exam_teachers t set status = case when u.rn <= s.standby_count then 'احتياط' else 'استراحة' end
+  from u where t.id = u.id;
+  perform set_config('request.jwt.claim.sub', coalesce(o_sub, ''), true);
+  perform set_config('request.jwt.claims', coalesce(o_claims, ''), true);
+  return json_build_object('changed', true, 'closed', closed, 'date', target, 'draft', d);
+end $function$;
+grant execute on function public.exam_auto_tick() to authenticated;
