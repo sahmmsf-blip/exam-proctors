@@ -329,7 +329,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.9</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.10</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -1168,7 +1168,7 @@ async function cmdGenerate(){
   const k = kpis();
   const ok = await confirmBox("توليد التوزيع المبدئي", `سيتم توزيع <b>${S.teachers.filter(t=>["متاح","احتياط","استراحة"].includes(t.status)).length}</b> معلماً متاحاً على <b>${k.need}</b> مقعد مراقبة في <b>${k.active}</b> قاعة مفعلة، بدءاً بالأقل عبئاً مع خلط عادل بين المتساوين.<br><br>سيُستبدل التوزيع الحالي. يمكنك التعديل يدوياً بعدها.`, "توليد الآن");
   if (!ok) return;
-  await run(rpcLatest(["exam_generate_draft4","exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
+  await run(rpcLatest(["exam_generate_draft5","exam_generate_draft4","exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
 }
 async function cmdFinalize(force=false){
   const k = kpis();

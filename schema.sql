@@ -849,3 +849,55 @@ begin
   return json_build_object('ok', true, 'assigned', coalesce(array_length(assigned, 1), 0), 'standby', jsonb_array_length(standby_names), 'archive', arch_id);
 end $function$;
 grant execute on function public.exam_finalize2(boolean) to authenticated;
+
+-- ===================== v2.10: توزيع عادل (الضعاف يُقدَّمون في الأساسي، ومشرف الطابق يستريح إذا زاد عبؤه) =====================
+create function public.exam_generate_draft5()
+returns json language plpgsql security definer set search_path to 'public' as $function$
+declare avail bigint[]; sups bigint[]; weak bigint[]; basic bigint[]; used bigint[] := '{}'; rr record; need int := 0; filled int := 0;
+        v1 bigint; v2 bigint; s2 bigint; r2 bigint; cap int; paired int := 0; unpaired int := 0; isbasic boolean; bg text[];
+begin
+  perform public.exam_require_admin();
+  perform set_config('exam.bulk', 'on', true);
+  update public.exam_teachers set status = 'متاح', reason = '' where status in ('احتياط', 'استراحة');
+  select coalesce(array_agg(id order by burden, random()), '{}') into avail from public.exam_teachers
+    where status = 'متاح' and not exempt and not removed and not floor_sup;
+  select coalesce(array_agg(id order by burden, random()), '{}') into sups from public.exam_teachers
+    where status = 'متاح' and not exempt and not removed and floor_sup;
+  select coalesce(array_agg(id), '{}') into weak from public.exam_teachers where needs_support;
+  select coalesce(basic_grades, '{}') into bg from public.exam_settings where id = 1;
+  select coalesce(array_agg(id), '{}') into basic from public.exam_teachers where basic_only;
+  update public.exam_rooms set capacity = 1, support_auto = false where support_auto;
+  update public.exam_rooms set p1 = null, p2 = null, emergency = false, emergency_reason = '' where p1 is not null or p2 is not null or emergency;
+  for rr in select id, capacity, active, stage from public.exam_rooms order by (stage = any(bg)) desc, sort_order, id loop
+    continue when not rr.active;
+    isbasic := rr.stage = any(bg);
+    cap := rr.capacity; v1 := null; v2 := null;
+    -- الضعاف لا يراقبون إلا الأساسي، فيُقدَّمون في قاعاته حتى لا يقل نصيبهم عن غيرهم
+    select x into v1 from unnest(avail) with ordinality u(x, o) join public.exam_teachers t on t.id = x
+      where not (x = any(used)) and (isbasic or not (x = any(basic)))
+      order by t.burden - case when isbasic and x = any(basic) then 2 else 0 end, o limit 1;
+    if v1 is not null then used := used || v1; end if;
+    if v1 is not null and v1 = any(weak) then
+      -- العدالة: مشرف الطابق يساند الضعيف ما لم يزد عبؤه عن أقل معلم عادي بأكثر من 1، وإلا يستريح ويساند معلم عادي
+      select x into s2 from unnest(sups) with ordinality u(x, o) where not (x = any(used)) order by o limit 1;
+      select x into r2 from unnest(avail) with ordinality u(x, o)
+        where not (x = any(used)) and not (x = any(weak)) and (isbasic or not (x = any(basic))) order by o limit 1;
+      if s2 is not null and (r2 is null or (select burden from public.exam_teachers where id = s2) <= (select burden from public.exam_teachers where id = r2) + 1) then
+        v2 := s2; else v2 := r2; end if;
+      if v2 is not null then used := used || v2; paired := paired + 1; else unpaired := unpaired + 1; end if;
+      if cap = 1 then cap := 2; update public.exam_rooms set capacity = 2, support_auto = true where id = rr.id; end if;
+    elsif cap = 2 then
+      select x into v2 from unnest(avail) with ordinality u(x, o)
+        where not (x = any(used)) and (isbasic or not (x = any(basic))) and (v1 is not null or not (x = any(weak))) order by o limit 1;
+      if v2 is not null then used := used || v2; end if;
+    end if;
+    need := need + cap;
+    filled := filled + (v1 is not null)::int + (v2 is not null)::int;
+    update public.exam_rooms set p1 = v1, p2 = v2 where id = rr.id;
+  end loop;
+  perform public.exam_log('توليد جدول مبدئي', 'توزيع آلي: ' || filled || ' من ' || need || ' مقعد مراقبة'
+    || case when paired + unpaired > 0 then ' — مساند لـ ' || paired || ' معلم' || case when unpaired > 0 then ' (تعذر لـ ' || unpaired || ')' else '' end else '' end);
+  return json_build_object('filled', filled, 'needed', need, 'available', coalesce(array_length(avail, 1), 0), 'paired', paired, 'unpaired', unpaired,
+    'basicRooms', (select count(*) from public.exam_rooms where active and stage = any(bg)));
+end $function$;
+grant execute on function public.exam_generate_draft5() to authenticated;
