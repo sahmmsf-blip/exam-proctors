@@ -329,7 +329,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.11</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.12</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -1415,7 +1415,7 @@ function printDoc({ dateStr, start, end, period, rooms, standby }){
   <table><thead><tr><th style="width:13%">القاعة</th><th style="width:25%">المراقب الأساسي</th><th style="width:18.5%">التوقيع</th><th style="width:25%">المراقب المساند</th><th style="width:18.5%">التوقيع</th></tr></thead><tbody>${body}</tbody></table>
   ${standby && standby.length ? `<div class="sb">الاحتياط: ${standby.map(esc).join(" ، ")}</div>` : ""}
   <div class="sig"><span>رئيس لجنة الاختبارات: ....................</span><span>مدير المدرسة: ....................</span></div>
-  <div class="ft">Developed &amp; Engineered By Sahm Al-Ajarma &amp; Malik Al-Rawashda</div>
+  <div class="ft">صادر عن المنصة الذكية للاختبارات • Developed &amp; Engineered By Sahm Al-Ajarma &amp; Malik Al-Rawashda</div>
   <script>window.onload=function(){setTimeout(function(){window.print()},400)}<\/script></body></html>`);
   w.document.close();
 }
@@ -1435,6 +1435,7 @@ function scheduleText(){
   S.rooms.filter(r => r.active).forEach(r => { t += `▪️ *${r.name}*${gradeLine(r) ? " — " + gradeLine(r) : ""}: ${tName(r.p1)}${r.capacity === 2 ? " + " + tName(r.p2) : ""}\n`; });
   const sbl = S.teachers.filter(x => x.status === "احتياط").map(x => x.name);
   if (sbl.length) t += `\n🟡 *الاحتياط*: ${sbl.join("، ")}\n`;
+  t += `\n_صادر عن المنصة الذكية للاختبارات_`;
   return t;
 }
 async function shareWhatsApp(){
