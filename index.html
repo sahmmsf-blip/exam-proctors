@@ -1300,8 +1300,8 @@ async function loadForms(){
     el.innerHTML = list.map(f => `<div class="form-card">
       <div class="fi"><i class="fa-solid ${esc(f.icon || "fa-file-pdf")}"></i></div>
       <div class="fb"><b>${esc(f.title)}</b><div class="small muted">${esc(f.desc || "")}</div><div class="small muted">${f.pages ? (f.pages > 1 ? f.pages + " صفحة" : "صفحة واحدة") : ""}</div></div>
-      <div class="fa"><a class="btn btn-sm btn-primary" href="forms/${encodeURIComponent(f.file)}" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> فتح وطباعة</a>
-      <a class="btn btn-sm" href="forms/${encodeURIComponent(f.file)}" download="${esc(f.title)}.pdf"><i class="fa-solid fa-download"></i> تحميل</a></div></div>`).join("") || `<div class="muted">لا توجد نماذج بعد</div>`;
+      <div class="fa"><a class="btn btn-sm btn-primary" href="forms/${encodeURIComponent(f.file)}${f.v ? "?v=" + encodeURIComponent(f.v) : ""}" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> فتح وطباعة</a>
+      <a class="btn btn-sm" href="forms/${encodeURIComponent(f.file)}${f.v ? "?v=" + encodeURIComponent(f.v) : ""}" download="${esc(f.title)}.pdf"><i class="fa-solid fa-download"></i> تحميل</a></div></div>`).join("") || `<div class="muted">لا توجد نماذج بعد</div>`;
   } catch(e) { el.innerHTML = `<div class="muted">تعذر تحميل قائمة النماذج</div>`; }
 }
 async function rpcLatest(names, args){ let r; for (const n of names) { r = await sb.rpc(n, args); if (!notFound(r)) return r; } return r; }
