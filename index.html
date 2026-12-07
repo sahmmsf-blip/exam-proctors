@@ -287,6 +287,10 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 
 /* ---------- الطباعة ---------- */
 @media print{ body *{visibility:hidden} }
+.forms-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px}
+.form-card{display:flex;flex-direction:column;gap:10px;border:1px solid var(--border);border-radius:14px;padding:16px;background:var(--surface)}
+.form-card .fi{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:20px}
+.form-card .fb b{font-size:16px}.form-card .fb div{margin-top:4px}.form-card .fa{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}.form-card .fa a{text-decoration:none}
 </style>
 </head>
 <body>
@@ -329,7 +333,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.12</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.13</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -515,6 +519,13 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
         </div>
       </section>
 
+      <section class="view" id="v-forms">
+        <div class="card">
+          <div class="card-head"><h3 class="card-title"><i class="fa-solid fa-file-pdf"></i> النماذج الجاهزة للطباعة</h3><span class="small muted">أبيض وأسود • A4</span></div>
+          <div id="forms-list" class="forms-grid"><div class="skeleton"></div></div>
+        </div>
+      </section>
+
       <!-- ===== سجل الحركات (مدير) ===== -->
       <section class="view" id="v-audit">
         <div class="card">
@@ -636,6 +647,7 @@ const NAV = {
     { id:"schedule", icon:"fa-calendar-days", label:"جدول الامتحانات", short:"الامتحانات" },
     { id:"board", icon:"fa-scale-balanced", label:"لوحة النزاهة" },
     { sep:"السجلات" },
+    { id:"forms", icon:"fa-file-pdf", label:"نماذج" },
     { id:"archive", icon:"fa-box-archive", label:"الأرشيف" },
     { id:"audit", icon:"fa-user-secret", label:"سجل الحركات" },
     { id:"settings", icon:"fa-sliders", label:"الإعدادات" }
@@ -858,7 +870,7 @@ async function autoFix(){
 function buildNav(){
   const items = NAV[S.role];
   $("side-nav").innerHTML = items.map(n => n.sep ? `<div class="nav-sep">${n.sep}</div>` : `<button class="nav-item" data-v="${n.id}" onclick="go('${n.id}')"><i class="fa-solid ${n.icon}"></i><span>${n.label}</span></button>`).join("");
-  const mob = S.role === "admin" ? ["dashboard","rooms","teachers","alerts","public","archive","audit","settings"] : ["mine","public","schedule","board"];
+  const mob = S.role === "admin" ? ["dashboard","rooms","teachers","alerts","public","forms","archive","audit","settings"] : ["mine","public","schedule","board"];
   $("bottom-nav").innerHTML = mob.map(id => { const n = items.find(x => x.id === id); return `<button data-v="${id}" onclick="go('${id}')"><i class="fa-solid ${n.icon}"></i>${n.short || n.label.split(" ")[0]}</button>`; }).join("");
 }
 function go(id){
@@ -867,6 +879,7 @@ function go(id){
   document.querySelectorAll("[data-v]").forEach(b => b.classList.toggle("active", b.dataset.v === id));
   try { history.replaceState(null, "", "#" + id); } catch(e) {}
   if (id === "archive") loadArchives();
+  if (id === "forms") loadForms();
   window.scrollTo({ top:0, behavior:"smooth" });
 }
 
@@ -1280,6 +1293,17 @@ async function bulkFlag(flag, on){
   if (!error) { S.selected.clear(); if (on && ["exempt","removed","floor_sup"].includes(flag)) await autoFix(); }
 }
 const notFound = r => r.error && /could not find|PGRST202|does not exist/i.test(r.error.message + " " + (r.error.code||""));
+async function loadForms(){
+  const el = $("forms-list");
+  try {
+    const list = await (await fetch("forms/forms.json?v=" + Date.now(), { cache: "no-store" })).json();
+    el.innerHTML = list.map(f => `<div class="form-card">
+      <div class="fi"><i class="fa-solid ${esc(f.icon || "fa-file-pdf")}"></i></div>
+      <div class="fb"><b>${esc(f.title)}</b><div class="small muted">${esc(f.desc || "")}</div><div class="small muted">${f.pages ? (f.pages > 1 ? f.pages + " صفحة" : "صفحة واحدة") : ""}</div></div>
+      <div class="fa"><a class="btn btn-sm btn-primary" href="forms/${encodeURIComponent(f.file)}" target="_blank" rel="noopener"><i class="fa-solid fa-print"></i> فتح وطباعة</a>
+      <a class="btn btn-sm" href="forms/${encodeURIComponent(f.file)}" download="${esc(f.title)}.pdf"><i class="fa-solid fa-download"></i> تحميل</a></div></div>`).join("") || `<div class="muted">لا توجد نماذج بعد</div>`;
+  } catch(e) { el.innerHTML = `<div class="muted">تعذر تحميل قائمة النماذج</div>`; }
+}
 async function rpcLatest(names, args){ let r; for (const n of names) { r = await sb.rpc(n, args); if (!notFound(r)) return r; } return r; }
 async function rpc2(name, args){ return rpcLatest([name + "2", name], args); }
 async function singleStatus(id, sel){
