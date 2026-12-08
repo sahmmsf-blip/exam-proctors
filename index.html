@@ -291,6 +291,8 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 .form-card{display:flex;flex-direction:column;gap:10px;border:1px solid var(--border);border-radius:14px;padding:16px;background:var(--surface)}
 .form-card .fi{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent);font-size:20px}
 .form-card .fb b{font-size:16px}.form-card .fb div{margin-top:4px}.form-card .fa{display:flex;gap:8px;flex-wrap:wrap;margin-top:auto}.form-card .fa a{text-decoration:none}
+.draft-banner{background:#ffd84d;color:#2b2300;border:2px solid #c9a100;border-radius:14px;padding:16px 18px;margin-bottom:16px;font-size:19px;font-weight:800;text-align:center;line-height:1.6}
+.draft-banner i{margin-left:8px}
 </style>
 </head>
 <body>
@@ -333,7 +335,7 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
       <button class="login-alt" type="button" onclick="toggleEmailLogin()" id="login-alt">الدخول بحساب خاص (بريد وكلمة مرور)</button>
     </div>
   </div></section>
-  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.13</span></div></footer>
+  <footer class="site-foot"><div class="dev-sign"><i class="fa-solid fa-code"></i> Developed &amp; Engineered By <b>Sahm Al-Ajarma &amp; Malik Al-Rawashda</b> <span style="opacity:.6">• v2.14</span></div></footer>
 </div>
 
 <!-- ======================= شاشة الإنذار ======================= -->
@@ -573,9 +575,10 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 
       <!-- ===== جدول القاعات العام ===== -->
       <section class="view" id="v-public">
+        <div id="pub-draft"></div>
         <div class="card">
           <div class="card-head">
-            <h3 class="card-title"><i class="fa-solid fa-list-check"></i> التوزيع المعتمد للقاعات</h3>
+            <h3 class="card-title"><i class="fa-solid fa-list-check"></i> توزيع القاعات</h3>
             <div class="row"><input type="text" id="pub-search" placeholder="ابحث عن اسمك أو قاعة..." oninput="renderPublic()"><button class="btn" onclick="printSchedule()"><i class="fa-solid fa-print"></i></button></div>
           </div>
           <div class="table-wrap"><table>
@@ -853,14 +856,14 @@ async function enterApp(){
 }
 // تجهيز يوم الامتحان تلقائياً من جدول الامتحانات (التاريخ، فتح وإغلاق القاعات، التوزيع، الاحتياط، واعتماد اليوم السابق)
 async function autoTick(){
-  try { const { data } = await withTimeout(sb.rpc("exam_auto_tick"), 20000);
+  try { const { data } = await withTimeout(rpcLatest(["exam_auto_tick2","exam_auto_tick"]), 20000);
     if (data && data.changed && data.date) { toast(`تم تجهيز يوم ${fmtDate(data.date)} تلقائياً من جدول الامتحانات`); if (S.settings) loadAll(); }
   } catch(e) {}
 }
 // تعويض الغائبين تلقائياً بعد إدخال الغياب
 async function autoFix(){
   if (!isAdmin() || !(S.rooms || []).some(r => r.active && (r.p1 || r.p2))) return;
-  const { data, error } = await rpcLatest(["exam_fix_absences"]);
+  const { data, error } = await rpcLatest(["exam_fix_absences2","exam_fix_absences"]);
   if (error || !data) return;
   scheduleReload(150);
   if (data.replaced) toast(`عُوِّض الغياب تلقائياً: ${data.names.join("، ")}`);
@@ -893,7 +896,7 @@ async function loadAll(manual){
     const q = [
       sb.from("exam_settings").select("*").eq("id", 1).single(),
       sb.from("exam_rooms").select("*").order("sort_order").order("id"),
-      rpcLatest(["exam_get_teachers2","exam_get_teachers"]),
+      rpcLatest(["exam_get_teachers3","exam_get_teachers2","exam_get_teachers"]),
       sb.from("exam_schedule").select("exam_date,grade,grade_order,subject").eq("archived", false).order("exam_date").order("grade_order")
     ];
     if (isAdmin()) q.push(sb.from("exam_audit").select("*").order("at", { ascending:false }).limit(400), sb.from("exam_teachers").select("id,needs_support,basic_only,national_id,floor_sup,exempt"));
@@ -1054,7 +1057,7 @@ function renderTeachers(){
       <td><select onchange="singleStatus(${t.id},this)" style="padding:5px 8px;font-size:13px">${STATUSES.map(s => `<option ${s===t.status?"selected":""}>${s}</option>`).join("")}</select></td>
       <td class="small muted">${esc(t.reason) || "—"}</td>
       <td>${roomOf(t.id) ? `<span class="badge b-other">${esc(roomOf(t.id))}</span>` : `<span class="muted">—</span>`}</td>
-      <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden-1})">−</button><b style="min-width:26px;text-align:center">${t.burden}</b><button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden+1})">+</button></div></td>
+      <td><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden-1})">−</button><b style="min-width:26px;text-align:center" title="أساسي ${t.burden-(t.standby_burden||0)} + احتياط ${t.standby_burden||0}">${t.burden}</b>${(t.standby_burden||0) ? `<span class="small muted" style="white-space:nowrap">احتياط ${t.standby_burden}</span>` : ""}<button class="btn btn-sm btn-icon" style="width:28px;height:28px" onclick="setBurden(${t.id},${t.burden+1})">+</button></div></td>
       <td style="white-space:nowrap"><button class="btn btn-sm btn-ghost btn-icon" title="الرقم الوطني وحساب الدخول" onclick="setNid(${t.id})"><i class="fa-solid fa-id-card" style="color:var(--accent)"></i></button><button class="btn btn-sm btn-ghost btn-icon" title="تعديل الاسم" onclick="renameTeacher(${t.id})"><i class="fa-solid fa-pen"></i></button><button class="btn btn-sm btn-ghost btn-icon" title="حذف" onclick="delTeacher(${t.id})"><i class="fa-solid fa-trash" style="color:var(--danger)"></i></button></td>
     </tr>`).join("") : `<tr><td colspan="7"><div class="empty-state"><i class="fa-solid fa-user-plus"></i>لا يوجد معلمون. اضغط "إضافة / استيراد" لإضافتهم.</div></td></tr>`;
   $("sel-count").textContent = S.selected.size;
@@ -1098,6 +1101,7 @@ function renderExamForm(){
 }
 
 function renderPublic(){
+  if ($("pub-draft")) $("pub-draft").innerHTML = draftBanner();
   const q = ($("pub-search").value || "").trim();
   const me = myTeacher();
   const rows = S.rooms.filter(r => !q || r.name.includes(q) || tName(r.p1).includes(q) || tName(r.p2).includes(q));
@@ -1132,11 +1136,15 @@ function renderSchedule(){
   $("sched-today").innerHTML = next ? `<div class="badge b-other" style="font-size:13px;padding:6px 14px;white-space:normal">${next === today ? "امتحانات اليوم" : "أقرب امتحان: " + esc(fmtDate(next))} — ${examsOn(next).map(x => esc(x.grade) + ": " + esc(x.subject)).join(" • ")}</div>` : `<span class="muted small">انتهت امتحانات هذا الجدول</span>`;
 }
 
+function splitB(t){ const sb = t.standby_burden || 0; return { main: t.burden - sb, sb, total: t.burden }; }
+function burdenHtml(t){ const b = splitB(t); return `<span class="badge b-other" style="font-size:14px">${b.total}</span>${b.sb ? ` <span class="small muted">(أساسي ${b.main} + احتياط ${b.sb})</span>` : ""}`; }
+function isDraft(){ const s = S.settings || {}; return !!s.exam_date && s.last_final_key !== s.exam_date + "|" + (s.exam_start || ""); }
+function draftBanner(){ return isDraft() ? `<div class="draft-banner"><i class="fa-solid fa-triangle-exclamation"></i> التوزيع مبدئي، ويُعتمد صباح يوم الاختبار بعد حصر غياب المعلمين</div>` : ""; }
 function renderBoard(){
   const q = ($("board-search").value || "").trim();
   const rows = [...S.teachers].sort((a,b) => b.burden - a.burden || a.name.localeCompare(b.name,"ar")).filter(t => !q || t.name.includes(q));
   const me = myTeacher();
-  $("board-body").innerHTML = rows.map((t,i) => `<tr class="${me && me.id===t.id ? "mine" : ""}"><td>${i+1}</td><td><b>${esc(t.name)}</b></td><td><span class="badge b-other" style="font-size:14px">${t.burden}</span></td><td>${badge(t.status)}</td><td class="small muted">${esc(t.reason) || "—"}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty-state">لا توجد بيانات</div></td></tr>`;
+  $("board-body").innerHTML = rows.map((t,i) => `<tr class="${me && me.id===t.id ? "mine" : ""}"><td>${i+1}</td><td><b>${esc(t.name)}</b></td><td>${burdenHtml(t)}</td><td>${badge(t.status)}</td><td class="small muted">${esc(t.reason) || "—"}</td></tr>`).join("") || `<tr><td colspan="5"><div class="empty-state">لا توجد بيانات</div></td></tr>`;
 }
 
 /* ---------------- مكاني اليوم ---------------- */
@@ -1162,11 +1170,11 @@ function renderMine(){
     else if (me.status !== "متاح") html = `<div class="mine-card off"><div>${esc(me.name)}</div><div class="room" style="font-size:30px">${esc(me.status)}</div></div>`;
     else html = `<div class="mine-card off"><div>${esc(me.name)}</div><div class="room" style="font-size:28px">لم يُنشر التوزيع بعد</div><div>ستظهر قاعتك هنا تلقائياً فور اعتماد الجدول.</div></div>`;
     html += `<div class="card" style="margin-top:18px;display:flex;gap:16px;justify-content:space-around;text-align:center;flex-wrap:wrap">
-      <div><div class="muted small">عبئي التراكمي</div><div style="font-size:26px;font-weight:800">${me.burden}</div></div>
+      <div><div class="muted small">عبئي التراكمي</div><div style="font-size:26px;font-weight:800">${me.burden}</div>${(me.standby_burden||0) ? `<div class="small muted">أساسي ${me.burden - me.standby_burden} + احتياط ${me.standby_burden}</div>` : ""}</div>
       <div><div class="muted small">ترتيبي في لوحة النزاهة</div><div style="font-size:26px;font-weight:800">${[...S.teachers].sort((a,b)=>b.burden-a.burden).findIndex(t=>t.id===me.id)+1} / ${S.teachers.length}</div></div>
       <div><div class="muted small">حالتي</div><div style="margin-top:6px">${badge(me.status)}</div></div></div>`;
   }
-  $("mine-card").innerHTML = html;
+  $("mine-card").innerHTML = draftBanner() + html;
 }
 
 /* ---------------- الإنذار ---------------- */
@@ -1198,7 +1206,7 @@ async function cmdGenerate(){
   const k = kpis();
   const ok = await confirmBox("توليد التوزيع المبدئي", `سيتم توزيع <b>${S.teachers.filter(t=>["متاح","احتياط","استراحة"].includes(t.status)).length}</b> معلماً متاحاً على <b>${k.need}</b> مقعد مراقبة في <b>${k.active}</b> قاعة مفعلة، بدءاً بالأقل عبئاً مع خلط عادل بين المتساوين.<br><br>سيُستبدل التوزيع الحالي. يمكنك التعديل يدوياً بعدها.`, "توليد الآن");
   if (!ok) return;
-  await run(rpcLatest(["exam_generate_draft5","exam_generate_draft4","exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
+  await run(rpcLatest(["exam_generate_draft6","exam_generate_draft5","exam_generate_draft4","exam_generate_draft3","exam_generate_draft2","exam_generate_draft"]), d => (d.filled < d.needed ? `تم التوليد: ${d.filled} من ${d.needed} — تنبيه: المتاحون أقل من المطلوب!` : `تم التوليد بنجاح: ${d.filled} مقعد`) + (d.paired ? ` • مساند لـ ${d.paired} معلم` : "") + (d.unpaired ? ` • تعذر المساند لـ ${d.unpaired}` : "") + (S.basic.size && d.basicRooms === 0 ? " • تنبيه: لم تحدد صفوف القاعات، فمعلمو (أساسي فقط) لم يوزَّعوا" : ""));
 }
 async function cmdFinalize(force=false){
   const k = kpis();
@@ -1207,7 +1215,7 @@ async function cmdFinalize(force=false){
     const ok = await confirmBox("اعتماد الجدول ونشره", `${warn}سيتم:<ul style="margin:8px 0"><li>رفع العبء التراكمي لكل مراقب معيّن (+1)</li><li>تعيين <b>${S.settings.standby_count ?? 5}</b> احتياط من الأقل عبئاً، والباقي استراحة</li><li>حفظ نسخة في الأرشيف</li></ul>`, "اعتماد ونشر", "btn-success");
     if (!ok) return;
   }
-  const { data } = await run(rpcLatest(["exam_finalize2","exam_finalize"], { p_force: force }));
+  const { data } = await run(rpcLatest(["exam_finalize3","exam_finalize2","exam_finalize"], { p_force: force }));
   if (data && data.needConfirm) {
     const again = await confirmBox("اعتماد مكرر!", `تم اعتماد جدول لنفس التاريخ والتوقيت مسبقاً (${esc(fmtDT(data.at))}).<br><b style="color:var(--danger)">الاعتماد مرة أخرى سيرفع العبء مرتين.</b> هل أنت متأكد؟`, "نعم، اعتمد مرة أخرى", "btn-danger");
     if (again) return cmdFinalize(true);
@@ -1402,6 +1410,7 @@ async function loadArchives(){
     <td>${(a.rooms||[]).reduce((n, r) => n + (r.p1?1:0) + (r.p2?1:0), 0)}</td><td class="small muted">${esc(fmtDT(a.created_at))}</td>
     <td style="white-space:nowrap"><button class="btn btn-sm" onclick="viewArchive(${a.id})"><i class="fa-solid fa-eye"></i> عرض</button>
     <button class="btn btn-sm" onclick="printArchive(${a.id})"><i class="fa-solid fa-print"></i></button>
+    <button class="btn btn-sm" onclick="standbyProctored(${a.id})" title="احتياط راقب"><i class="fa-solid fa-user-check"></i> احتياط راقب</button>
     <button class="btn btn-sm btn-ghost btn-icon" onclick="delArchive(${a.id})"><i class="fa-solid fa-trash" style="color:var(--danger)"></i></button></td></tr>`).join("")
     : `<tr><td colspan="7"><div class="empty-state"><i class="fa-solid fa-box-open"></i>لا يوجد أرشيف بعد — يُحفظ تلقائياً عند كل اعتماد.</div></td></tr>`;
 }
@@ -1411,8 +1420,25 @@ function viewArchive(id){
     `<div class="small muted" style="margin-bottom:10px">${esc(a.period_name||"")} ${esc(a.exam_start||"")} – ${esc(a.exam_end||"")} • اعتمده: ${esc(a.created_by)}</div>
      <div class="table-wrap" style="max-height:50vh"><table><thead><tr><th>القاعة</th><th>الأساسي</th><th>المساند</th><th>ملاحظات</th></tr></thead><tbody>
      ${(a.rooms||[]).map(r => `<tr class="${r.active?"":"closed"}"><td>${esc(r.room)}</td><td>${esc(r.p1||"—")}</td><td>${esc(r.p2||"—")}</td><td class="small">${!r.active?"مغلقة":r.emergency?esc(r.reason):""}</td></tr>`).join("")}</tbody></table></div>
-     <p class="small"><b>الاحتياط:</b> ${(a.standby||[]).map(esc).join("، ") || "—"}</p>`,
+     <p class="small"><b>الاحتياط:</b> ${(a.standby||[]).map(esc).join("، ") || "—"}</p>${(a.standby_used||[]).length ? `<p class="small"><b>احتياط راقب:</b> ${(a.standby_used||[]).map(esc).join("، ")}</p>` : ""}`,
     [{ label:`<i class="fa-solid fa-print"></i> طباعة`, cls:"btn-primary", value:"print" }]).then(v => { if (v === "print") printArchive(id); });
+}
+async function standbyProctored(id){
+  const a = S.archives.find(x => x.id === id); if (!a) return;
+  const inRooms = new Set((a.rooms||[]).flatMap(r => [r.p1, r.p2]).filter(Boolean));
+  const used = new Set(a.standby_used || []);
+  const cands = [...new Set([...(a.standby||[]), ...S.teachers.map(t => t.name)])].filter(n => !inRooms.has(n) && !used.has(n));
+  const sbSet = new Set(a.standby || []);
+  const v = await modal(`<i class="fa-solid fa-user-check" style="color:var(--accent)"></i> احتياط راقب — ${esc(fmtDate(a.exam_date))}`,
+    `<p class="small muted">حدد من كان احتياطاً ودخل قاعة للمراقبة في ذلك اليوم. تُحسب له مراقبة (+1) وتظهر منفصلة كـ"احتياط". لا يُحسب الاسم مرتين لنفس اليوم.</p>
+     ${used.size ? `<p class="small"><b>مسجَّل سابقاً:</b> ${[...used].map(esc).join("، ")}</p>` : ""}
+     <div style="max-height:45vh;overflow:auto;display:grid;gap:6px">${cands.sort((x,y) => (sbSet.has(y)-sbSet.has(x)) || x.localeCompare(y,"ar")).map(n => `<label style="display:flex;gap:8px;align-items:center"><input type="checkbox" class="sbp" value="${esc(n)}"> ${esc(n)} ${sbSet.has(n) ? `<span class="badge b-احتياط">احتياط ذلك اليوم</span>` : ""}</label>`).join("") || `<div class="muted">لا يوجد أسماء</div>`}</div>`,
+    [{ label:"تسجيل", cls:"btn-primary", value:() => [...document.querySelectorAll(".sbp:checked")].map(x => x.value) }]);
+  if (!v) return;
+  const names = v;
+  if (!names.length) return toast("لم تحدد أحداً", true);
+  const { error } = await run(sb.rpc("exam_standby_proctored", { p_archive: id, p_names: names }), d => d.added ? `سُجّل: ${d.names.join("، ")} (+1 احتياط)` : "لا يوجد جديد للتسجيل");
+  if (!error) loadArchives();
 }
 async function delArchive(id){ if (await confirmBox("حذف أرشيف", "حذف هذا الأرشيف نهائياً؟ (لن يتغير العبء)", "حذف", "btn-danger")) { const { error } = await run(sb.from("exam_archives").delete().eq("id", id), "تم الحذف"); if (!error) loadArchives(); } }
 
