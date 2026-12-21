@@ -302,8 +302,8 @@ select.proc{min-width:150px;max-width:230px;padding:6px 8px;font-size:13px}
 <!-- ======================= شاشة الدخول ======================= -->
 <div id="login-screen" class="hidden">
   <header class="site-head"><div class="in">
-    <div class="logos"><img src="img/moe.jpg" alt="وزارة التربية والتعليم"><img src="img/school.jpg" alt="شعار المدرسة"></div>
-    <div class="site-title"><b class="js-school">مدرسة جميل شاكر الثانوية للبنين</b><span>وزارة التربية والتعليم • مديرية التربية والتعليم للواء وادي السير</span></div>
+    <div class="logos"><img src="img/moe.jpg" alt="وزارة التربية والتعليم وتنمية الموارد البشرية"><img src="img/school.jpg" alt="شعار المدرسة"></div>
+    <div class="site-title"><b class="js-school">مدرسة جميل شاكر الثانوية للبنين</b><span>وزارة التربية والتعليم وتنمية الموارد البشرية • مديرية التربية والتعليم للواء وادي السير</span></div>
     <div class="sp"></div>
     <span class="site-badge"><i class="fa-solid fa-shield-halved"></i> منصة رسمية آمنة</span>
     <button class="btn btn-icon btn-ghost" title="الوضع الليلي" onclick="toggleTheme()"><i class="fa-solid fa-circle-half-stroke"></i></button>
@@ -1460,7 +1460,7 @@ function printDoc({ dateStr, start, end, period, rooms, standby }){
   .sig{display:flex;justify-content:space-between;margin-top:26px;font-weight:800;font-size:12.5pt}
   .ft{margin-top:18px;text-align:center;font-size:8pt;color:#555;direction:ltr}
   @page{size:A4 portrait;margin:8mm}</style></head><body>
-  <div class="hd"><div style="display:flex;gap:10px;align-items:center"><img src="${location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")}img/moe.jpg" style="height:62px"><div>المملكة الأردنية الهاشمية<br>وزارة التربية والتعليم<br>${esc(school)}</div></div><div class="ttl"><h1>جدول المراقبة</h1>${period ? `<h2>${esc(period)}</h2>` : ""}</div><div style="text-align:left;display:flex;gap:10px;align-items:center"><div>العام الدراسي<br>${new Date().getFullYear()}</div><img src="${location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")}img/school.jpg" style="height:62px"></div></div>
+  <div class="hd"><div style="display:flex;gap:10px;align-items:center"><img src="${location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")}img/moe.jpg" style="height:62px"><div>المملكة الأردنية الهاشمية<br>وزارة التربية والتعليم وتنمية الموارد البشرية<br>${esc(school)}</div></div><div class="ttl"><h1>جدول المراقبة</h1>${period ? `<h2>${esc(period)}</h2>` : ""}</div><div style="text-align:left;display:flex;gap:10px;align-items:center"><div>العام الدراسي<br>${new Date().getFullYear()}</div><img src="${location.href.replace(/[#?].*$/,"").replace(/[^/]*$/,"")}img/school.jpg" style="height:62px"></div></div>
   <div class="info">اليوم: ${esc(dayName)} &nbsp;|&nbsp; التاريخ: ${esc(dateStr || "غير محدد")} &nbsp;|&nbsp; التوقيت: ${esc(start || "—")} إلى ${esc(end || "—")}</div>
   <table><thead><tr><th style="width:13%">القاعة</th><th style="width:25%">المراقب الأساسي</th><th style="width:18.5%">التوقيع</th><th style="width:25%">المراقب المساند</th><th style="width:18.5%">التوقيع</th></tr></thead><tbody>${body}</tbody></table>
   ${standby && standby.length ? `<div class="sb">الاحتياط: ${standby.map(esc).join(" ، ")}</div>` : ""}
